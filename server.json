@@ -3,7 +3,7 @@
   "name": "io.github.JOSETRA44/mef-mcp",
   "title": "MEF Perú",
   "description": "Live data from Peru's Ministry of Economy and Finance: daily budget execution, public investment.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "websiteUrl": "https://github.com/JOSETRA44/mef-mcp#readme",
   "repository": {
     "url": "https://github.com/JOSETRA44/mef-mcp",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "mef-mcp",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "runtimeHint": "npx",
       "transport": { "type": "stdio" },
       "environmentVariables": [

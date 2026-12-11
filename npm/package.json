@@ -1,6 +1,6 @@
 {
   "name": "mef-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mcpName": "io.github.JOSETRA44/mef-mcp",
   "description": "MCP server and CLI for Peru's Ministry of Economy and Finance (MEF): daily budget execution, open data and public investment projects.",
   "license": "MIT",
@@ -20,11 +20,11 @@
   "publishConfig": { "access": "public" },
   "engines": { "node": ">=18" },
   "optionalDependencies": {
-    "@josetra/mef-mcp-win32-x64": "0.2.0",
-    "@josetra/mef-mcp-win32-arm64": "0.2.0",
-    "@josetra/mef-mcp-linux-x64": "0.2.0",
-    "@josetra/mef-mcp-linux-arm64": "0.2.0",
-    "@josetra/mef-mcp-darwin-x64": "0.2.0",
-    "@josetra/mef-mcp-darwin-arm64": "0.2.0"
+    "@josetra/mef-mcp-win32-x64": "0.2.1",
+    "@josetra/mef-mcp-win32-arm64": "0.2.1",
+    "@josetra/mef-mcp-linux-x64": "0.2.1",
+    "@josetra/mef-mcp-linux-arm64": "0.2.1",
+    "@josetra/mef-mcp-darwin-x64": "0.2.1",
+    "@josetra/mef-mcp-darwin-arm64": "0.2.1"
   }
 }
