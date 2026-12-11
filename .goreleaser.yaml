@@ -1,9 +1,13 @@
+# Release pipeline. Triggered only by .github/workflows/release.yml when a
+# vX.Y.Z tag is pushed; .github/workflows/release-dry-run.yml runs the same
+# file with --snapshot (nothing is published) on every change to it.
 version: 2
 project_name: mef-mcp
 
 before:
   hooks:
-    - go mod tidy
+    # Checks, never mutations: a release must build exactly the tagged tree.
+    - go mod tidy -diff
     - go test ./...
 
 builds:
@@ -15,6 +19,8 @@ builds:
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: [-s -w]
+    # Reproducible output: file times come from the commit, not the clock.
+    mod_timestamp: "{{ .CommitTimestamp }}"
   - id: mef-mcp
     main: ./cmd/mef-mcp
     binary: mef-mcp
@@ -23,6 +29,7 @@ builds:
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: [-s -w]
+    mod_timestamp: "{{ .CommitTimestamp }}"
 
 archives:
   - id: default
@@ -31,17 +38,33 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    # tools/npmstage and scripts/install.sh rely on this name and on the
+    # binaries sitting at the archive root.
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files: [LICENSE, README.md, CHANGELOG.md]
 
 checksum:
   name_template: checksums.txt
 
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot"
+
+release:
+  # The release is created as a draft: the owner reviews notes and assets on
+  # GitHub and publishes it by hand.
+  draft: true
+  replace_existing_draft: true
+
 scoops:
   - name: mef-mcp
     repository:
       owner: JOSETRA44
       name: scoop-bucket
+      token: '{{ index .Env "SCOOP_BUCKET_TOKEN" }}'
+    # JOSETRA44/scoop-bucket does not exist yet and GITHUB_TOKEN cannot push
+    # to another repository: the manifest is only uploaded once a token with
+    # access to that bucket is stored as the SCOOP_BUCKET_TOKEN secret.
+    skip_upload: '{{ if index .Env "SCOOP_BUCKET_TOKEN" }}false{{ else }}true{{ end }}'
     homepage: https://github.com/JOSETRA44/mef-mcp
     description: CLI y servidor MCP para datos del MEF del Perú
     license: MIT

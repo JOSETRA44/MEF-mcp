@@ -62,6 +62,17 @@ package under `internal/modules/<name>` implementing `core.Module`, one line in
 `internal/modules/all.go`, fixtures and tests. CLI, MCP tools and the manifest
 need no changes.
 
+## Continuous integration
+
+`.github/workflows/ci.yml` runs on every push and pull request and must be
+green before merging: build and tests on Linux, Windows and macOS, the npm
+launcher tests (`node --test npm/test/launch.test.js`), `go mod tidy -diff`,
+`gofmt`, `go vet` for the six release targets, `staticcheck`, `go test -race`
+and `govulncheck`. Changes to packaging also trigger
+`.github/workflows/release-dry-run.yml`, a full GoReleaser `--snapshot` build
+plus an npm install smoke test that publishes nothing. Releases are described
+in [`docs/RELEASING.md`](docs/RELEASING.md).
+
 ## Pull requests
 
 - One logical change per PR, with tests.

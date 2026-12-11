@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"syscall"
 )
 
 // ErrorCode is the machine-readable failure class from ARSENAL-SPEC §1.
@@ -115,9 +116,22 @@ func AsError(err error) *Error {
 	if errors.Is(err, context.Canceled) {
 		return Wrap(CodeNetwork, err, "The request was cancelled.", "request cancelled")
 	}
-	var ne net.Error
-	if errors.As(err, &ne) {
+	if isNetwork(err) {
 		return Wrap(CodeNetwork, err, "", "network error: %v", err)
 	}
 	return Wrap(CodeInternal, err, "", "%v", err)
+}
+
+// isNetwork reports whether err comes from the network stack. syscall.Errno
+// also satisfies net.Error, so a bare errno reached through *os.PathError (a
+// read-only MEF_HOME, a full disk) would otherwise be reported as a
+// connectivity problem; the net package always wraps its errnos in
+// *net.OpError, which is matched first.
+func isNetwork(err error) bool {
+	var ne net.Error
+	if !errors.As(err, &ne) {
+		return false
+	}
+	_, bareErrno := ne.(syscall.Errno)
+	return !bareErrno
 }

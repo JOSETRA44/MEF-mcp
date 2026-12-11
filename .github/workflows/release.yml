@@ -1,0 +1,64 @@
+name: Release
+
+# The only trigger is pushing a version tag, e.g.:
+#   git tag -a v0.2.1 -m "v0.2.1" && git push origin v0.2.1
+# GoReleaser then creates a DRAFT GitHub release with the archives and
+# checksums; nothing becomes public until the owner publishes the draft.
+# The npm packages are built from those same archives and kept as a workflow
+# artifact; publishing them is a manual step (see docs/RELEASING.md).
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the draft release and upload its assets
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # GoReleaser builds the changelog from git history
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # release binaries are never built from a restored cache
+
+      - name: Tag matches the version in the code
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          if ! grep -qx "const Version = \"$want\"" internal/version/version.go; then
+            echo "::error::tag $GITHUB_REF_NAME does not match internal/version/version.go; bump the version, CHANGELOG, server.json and npm/package.json first"
+            exit 1
+          fi
+          # internal/meta tests (run by GoReleaser's before hook) check that
+          # server.json, npm/package.json and CHANGELOG.md agree with it.
+
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.6
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: only set once JOSETRA44/scoop-bucket exists.
+          SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+
+      - name: Build the npm packages from the release archives
+        run: |
+          scripts/npm-pack.sh "${GITHUB_REF_NAME#v}"
+          scripts/npm-smoke.sh "${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages-${{ github.ref_name }}
+          path: dist/npm-tgz/*.tgz
+          if-no-files-found: error
+          retention-days: 30

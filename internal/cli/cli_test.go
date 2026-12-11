@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -99,6 +100,12 @@ func TestExitCodesAndErrorEnvelope(t *testing.T) {
 		return nil, core.NewError(core.CodeRateLimit, "", "HTTP 429")
 	}}}}
 	offline := &testutil.Fake{} // no routes: every call is a network error
+	// An unclassified failure whose text happens to read like a cobra usage
+	// error ("invalid argument" is EINVAL's message). It is neither a usage
+	// mistake nor a network failure: exit 1, code internal.
+	einval := &testutil.Fake{Routes: []testutil.Route{{Match: "traeDetInvSSI", Reply: func(core.Request, int) ([]byte, error) {
+		return nil, &os.PathError{Op: "read", Path: "cache/entry", Err: syscall.EINVAL}
+	}}}}
 	cases := []struct {
 		name string
 		fake *testutil.Fake
@@ -112,6 +119,11 @@ func TestExitCodesAndErrorEnvelope(t *testing.T) {
 		{"usage-unknown-command", ssiFake(t, false), []string{"nope", "-f", "json"}, 2, "usage"},
 		{"usage-unknown-flag", ssiFake(t, false), []string{"invierte", "ficha", "1", "--bogus", "-f", "json"}, 2, "usage"},
 		{"usage-format", ssiFake(t, false), []string{"amigable", "dimensiones", "-f", "xml"}, 2, ""},
+		{"usage-unknown-subcommand", ssiFake(t, false), []string{"amigable", "nope", "-f", "json"}, 2, "usage"},
+		{"usage-missing-argument", ssiFake(t, false), []string{"invierte", "ficha", "-f", "json"}, 2, "usage"},
+		{"usage-extra-argument", ssiFake(t, false), []string{"invierte", "ficha", "1", "2", "-f", "json"}, 2, "usage"},
+		{"usage-required-flag", ssiFake(t, false), []string{"sync", "5f3b3cbe-3955-41cc-8662-1757ebb5cf53", "-f", "json"}, 2, "usage"},
+		{"internal-not-mistaken-for-usage", einval, []string{"invierte", "ficha", "2222116", "-f", "json"}, 1, "internal"},
 		{"not-found", ssiFake(t, false), []string{"invierte", "ficha", "1234567", "-f", "json"}, 3, "not_found"},
 		{"rate-limit", throttled, []string{"invierte", "ficha", "2222116", "-f", "json"}, 5, "rate_limit"},
 		{"network", offline, []string{"invierte", "ficha", "2222116", "-f", "jsonl"}, 6, "network"},

@@ -113,7 +113,33 @@ Salida en table, json, jsonl, csv o md. Descubre todo con: mef describe --json`,
 	for _, b := range a.builtins() {
 		root.AddCommand(b)
 	}
+	classifyAtSource(root)
 	return root
+}
+
+// classifyAtSource makes every error our own code returns a *core.Error the
+// moment it leaves a command (unrecognised ones become internal). An untyped
+// error reaching Main can then only come from cobra's own parsing and
+// validation — unknown command, wrong argument count, missing required flag —
+// which are all usage errors. Classifying by origin rather than by message
+// text keeps an internal failure that merely reads like a cobra message
+// ("invalid argument" is EINVAL's text) from being reported as exit 2.
+func classifyAtSource(c *cobra.Command) {
+	for _, hook := range []*func(*cobra.Command, []string) error{
+		&c.PersistentPreRunE, &c.PreRunE, &c.RunE, &c.PostRunE, &c.PersistentPostRunE,
+	} {
+		if f := *hook; f != nil {
+			*hook = func(cmd *cobra.Command, args []string) error {
+				if err := f(cmd, args); err != nil {
+					return core.AsError(err)
+				}
+				return nil
+			}
+		}
+	}
+	for _, sub := range c.Commands() {
+		classifyAtSource(sub)
+	}
 }
 
 func groupHelp(c *cobra.Command, args []string) error { return c.Help() }
@@ -133,8 +159,10 @@ func (a *App) Main(args []string) int {
 		if f, ok := formatFromArgs(args); ok {
 			a.G.Format = f
 		}
-		e := core.AsError(err)
-		if e.Code == core.CodeInternal && isCobraUsage(err) {
+		var e *core.Error
+		if !errors.As(err, &e) {
+			// Not from our commands (see classifyAtSource): cobra rejected
+			// the command line itself.
 			e = core.Usagef("Run `mef --help`.", "%v", err)
 		}
 		a.fail(commandName(root, args), e)
@@ -159,16 +187,6 @@ func formatFromArgs(args []string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func isCobraUsage(err error) bool {
-	msg := err.Error()
-	for _, s := range []string{"unknown command", "unknown flag", "unknown shorthand", "accepts", "requires", "required flag", "invalid argument", "flag needs"} {
-		if strings.Contains(msg, s) {
-			return true
-		}
-	}
-	return false
 }
 
 func commandName(root *cobra.Command, args []string) string {
@@ -230,5 +248,3 @@ func (a *App) colorOK(out io.Writer) bool {
 	st, err := f.Stat()
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
-
-var errHandled = errors.New("handled")
