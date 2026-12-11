@@ -35,14 +35,15 @@ El workflow **Release** (`.github/workflows/release.yml`):
 
 Revisa el borrador en *Releases* (notas, archivos, checksums) y pulsa **Publish release**. Desde ese momento `scripts/install.sh --release` y `scripts/install.ps1 -FromRelease` lo encuentran (ambos usan el último release publicado; los borradores no cuentan).
 
-## 4. Publicar en npm (manual)
+## 4. Publicar en npm (trusted publishing)
 
-```bash
-gh run download <id-del-run> -n npm-packages-vX.Y.Z -D npm-tgz
-# Primero los paquetes de plataforma: el principal depende de ellos.
-for f in npm-tgz/josetra-mef-mcp-*.tgz; do npm publish "$f" --access public; done
-npm publish npm-tgz/mef-mcp-X.Y.Z.tgz --access public
-```
+Con el release de GitHub ya publicado, ejecuta el workflow **Publish npm**
+(`.github/workflows/publish-npm.yml`) desde Actions indicando la versión.
+Descarga los archivos del release, arma los siete paquetes, los prueba y los
+publica con *trusted publishing* de npm (OIDC, sin token guardado). Cada
+paquete debe listar ese workflow como trusted publisher en npmjs.com:
+organización `JOSETRA44`, repositorio `MEF-mcp`, workflow `publish-npm.yml`
+y **sin nombre de entorno**.
 
 ## 5. Registro MCP
 
@@ -52,5 +53,5 @@ Con la versión ya en npm, publica `server.json` con `mcp-publisher publish`. El
 
 - **Borrador primero.** Una etiqueta empujada por error no publica nada.
 - **npm sale de los archivos del release.** En 0.2.0 los paquetes npm se armaron aparte y los binarios quedaron sin permiso de ejecución, así que `npx mef-mcp` no arrancaba en macOS ni Linux. Ahora npm recibe exactamente los binarios del release, con checksum verificado y modo 0755, y una prueba de humo lo confirma antes de guardarlos.
-- **Publicar en npm sigue siendo manual** hasta que se decida cómo automatizarlo (token en un *environment* protegido o *trusted publishing* de npm). Es una decisión de la dueña del paquete, no del pipeline.
+- **npm se publica con trusted publishing** desde GitHub Actions, sin token guardado; el disparo sigue siendo explícito y posterior a publicar el release.
 - **Scoop es opcional.** El manifiesto para `JOSETRA44/scoop-bucket` solo se sube si existe ese repositorio y el secreto `SCOOP_BUCKET_TOKEN`; sin él, GoReleaser lo omite y el release no falla.

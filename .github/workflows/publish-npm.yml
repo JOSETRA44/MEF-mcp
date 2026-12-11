@@ -1,0 +1,57 @@
+name: Publish npm
+
+# Publishes the npm packages of an already published GitHub release using
+# npm trusted publishing (OIDC, no token stored anywhere). Each of the seven
+# packages must list this workflow as its trusted publisher on npmjs.com:
+# organization JOSETRA44, repository MEF-mcp, workflow publish-npm.yml and
+# NO environment name.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish, without the v (must match a published release)"
+        required: true
+        default: "0.2.1"
+
+permissions: {}
+
+concurrency:
+  group: publish-npm-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # download the release archives
+      id-token: write # npm trusted publishing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v${{ inputs.version }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Download the release archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "v${{ inputs.version }}" --repo "$GITHUB_REPOSITORY" --dir dist
+
+      - name: Build and smoke-test the npm packages
+        run: |
+          scripts/npm-pack.sh "${{ inputs.version }}"
+          scripts/npm-smoke.sh "${{ inputs.version }}"
+
+      - name: Publish to npm (platform packages first)
+        run: |
+          for f in dist/npm-tgz/josetra-mef-mcp-*.tgz; do
+            npm publish "$f" --access public --provenance
+          done
+          npm publish "dist/npm-tgz/mef-mcp-${{ inputs.version }}.tgz" --access public --provenance
