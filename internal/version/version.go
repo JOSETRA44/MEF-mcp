@@ -11,7 +11,7 @@ import (
 
 // Version is bumped by hand on release. `go install ...@vX.Y.Z` builds report
 // the module version instead when it is available (see Get).
-const Version = "0.2.0"
+const Version = "0.2.1"
 
 // Name is the manifest/tool name used across the arsenal.
 const Name = "mef"
