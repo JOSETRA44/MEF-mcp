@@ -13,7 +13,8 @@ coverage.*
 *.part
 .env
 
-# npm wrapper artefacts
+# npm wrapper: npm/ holds only the sources of the main package (launcher and
+# manifest). The packages that carry binaries are assembled under dist/npm by
+# `go run ./tools/npmstage` from the release archives, never inside npm/.
 /npm/node_modules/
-/npm/bin/*
-!/npm/bin/mef-mcp.js
+*.tgz

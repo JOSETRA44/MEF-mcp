@@ -4,6 +4,59 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Continuous integration on every push and pull request: build and tests on
+  Linux, Windows and macOS; `go mod tidy -diff`, `gofmt`, `go vet` for all six
+  release targets, `staticcheck`, the race detector and `govulncheck`.
+- A tag-driven release workflow: pushing `vX.Y.Z` checks the tag against the
+  code, runs GoReleaser into a draft GitHub release and builds the npm packages
+  from the release archives. A dry-run workflow exercises the whole path in
+  `--snapshot` mode without publishing. See `docs/RELEASING.md`.
+- `tools/npmstage`, which assembles the npm packages from the GoReleaser
+  archives after verifying their SHA-256, and `scripts/npm-pack.sh` /
+  `scripts/npm-smoke.sh` around it.
+
+### Fixed
+
+- npm on macOS and Linux: the 0.2.0 platform packages store the binaries with
+  mode 0644, so the launcher's spawn failed with EACCES. The launcher now
+  restores the exec bit (and explains the fix if it cannot), and staged
+  packages always carry 0755 binaries.
+- The npm sources in `npm/` had drifted from the published package: the
+  launcher (`bin/launch.js`, `bin/mef.js`) was git-ignored and the platform
+  packages were declared under `@josetra44/` instead of the published
+  `@josetra/`. Both are now versioned and tested against each other.
+- File-system errors (a read-only `MEF_HOME`, a full disk) were reported as
+  network failures (exit 6, "check connectivity") because `syscall.Errno`
+  satisfies `net.Error`. They are now internal errors (exit 1).
+- The CLI classified usage errors by searching the message for words such as
+  "invalid argument", so an internal failure with that text exited 2 with a
+  usage hint. Errors are now classified by origin: anything a command returns
+  is typed when it leaves the command, and only cobra's own parsing errors
+  become usage errors.
+- `scripts/install.sh` was committed without the executable bit.
+
+### Security
+
+- Go toolchain pinned to 1.26.12 (`toolchain` in `go.mod`) and dependencies
+  updated (`excelize` 2.11.1, `golang.org/x/net` 0.65.0 and the modules they
+  pull in). `govulncheck` reported 10 reachable advisories before the update
+  (3 in the standard library, 7 in `excelize`) and none after.
+
+### Changed
+
+- GoReleaser no longer runs `go mod tidy` during a release (it now only checks
+  with `go mod tidy -diff`), builds with commit timestamps for reproducible
+  archives, and creates the GitHub release as a draft. The Scoop manifest is
+  uploaded only when a `SCOOP_BUCKET_TOKEN` secret exists.
+- `httpx`: `Do`, `DoFresh` and `Stream` build the request URL in one function.
+  `Stream` ignored the documented `_raw` (order-preserving query) convention
+  and would have sent it as a literal `_raw=` parameter; no current caller
+  streams with `_raw`, so this closes a trap rather than fixing a visible bug.
+
 ## [0.2.0] - 2026-10-03
 
 Five new tools (16 in total), aimed at the two things the server could not do

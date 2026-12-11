@@ -16,14 +16,15 @@
     "mef-mcp": "bin/mef-mcp.js",
     "mef": "bin/mef.js"
   },
-  "files": ["bin/"],
+  "files": ["bin/", "README.md", "LICENSE"],
+  "publishConfig": { "access": "public" },
   "engines": { "node": ">=18" },
   "optionalDependencies": {
-    "@josetra44/mef-mcp-win32-x64": "0.2.0",
-    "@josetra44/mef-mcp-win32-arm64": "0.2.0",
-    "@josetra44/mef-mcp-linux-x64": "0.2.0",
-    "@josetra44/mef-mcp-linux-arm64": "0.2.0",
-    "@josetra44/mef-mcp-darwin-x64": "0.2.0",
-    "@josetra44/mef-mcp-darwin-arm64": "0.2.0"
+    "@josetra/mef-mcp-win32-x64": "0.2.0",
+    "@josetra/mef-mcp-win32-arm64": "0.2.0",
+    "@josetra/mef-mcp-linux-x64": "0.2.0",
+    "@josetra/mef-mcp-linux-arm64": "0.2.0",
+    "@josetra/mef-mcp-darwin-x64": "0.2.0",
+    "@josetra/mef-mcp-darwin-arm64": "0.2.0"
   }
 }

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/JOSETRA44/mef-mcp/internal/modules"
 	"github.com/JOSETRA44/mef-mcp/internal/testutil"
@@ -25,8 +26,12 @@ func read(t *testing.T, rel string) string {
 }
 
 type serverJSON struct {
-	Name     string `json:"name"`
-	Version  string `json:"version"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Version     string `json:"version"`
+	Repository  struct {
+		URL string `json:"url"`
+	} `json:"repository"`
 	Packages []struct {
 		RegistryType    string `json:"registryType"`
 		RegistryBaseURL string `json:"registryBaseUrl"`
@@ -122,6 +127,40 @@ func TestREADMEToolTableMatchesRegistry(t *testing.T) {
 	for name := range listed {
 		if !registered[name] {
 			t.Errorf("README lists %s, which is not registered", name)
+		}
+	}
+}
+
+// The MCP registry rejects a description longer than 100 characters, and the
+// npm package it points at must be the one built from npm/package.json.
+func TestServerJSONFitsTheRegistry(t *testing.T) {
+	s := server(t)
+	if n := utf8.RuneCountInString(s.Description); n == 0 || n > 100 {
+		t.Errorf("server.json description has %d characters, the registry allows 1-100", n)
+	}
+	if !strings.HasPrefix(s.Name, "io.github.JOSETRA44/") {
+		t.Errorf("server name %q must use the io.github.JOSETRA44/ namespace", s.Name)
+	}
+	if s.Repository.URL != "https://github.com/JOSETRA44/mef-mcp" {
+		t.Errorf("repository url %q", s.Repository.URL)
+	}
+	var pkg struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(read(t, "npm/package.json")), &pkg); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Packages) != 1 || s.Packages[0].RegistryType != "npm" || s.Packages[0].Identifier != pkg.Name {
+		t.Errorf("server.json packages must be exactly the npm package %q: %+v", pkg.Name, s.Packages)
+	}
+}
+
+// Authorship stays visible where people land first.
+func TestREADMENamesTheAuthor(t *testing.T) {
+	readme := read(t, "README.md")
+	for _, want := range []string{"José Gabriel Huanaco Muñoz", "https://github.com/JOSETRA44"} {
+		if !strings.Contains(readme, want) {
+			t.Errorf("README does not mention %q", want)
 		}
 	}
 }

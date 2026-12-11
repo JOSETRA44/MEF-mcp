@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
+	"os"
 	"reflect"
+	"syscall"
 	"testing"
 )
 
@@ -100,6 +103,13 @@ func TestExitCodeMapping(t *testing.T) {
 		{context.DeadlineExceeded, 6, CodeNetwork},
 		{&net.OpError{Op: "dial", Err: errors.New("refused")}, 6, CodeNetwork},
 		{fmt.Errorf("wrapped: %w", NotFoundf("", "inner")), 3, CodeNotFound},
+		{&url.Error{Op: "Get", URL: "https://apps5.mineco.gob.pe", Err: &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}}, 6, CodeNetwork},
+		{&net.DNSError{Err: "no such host", Name: "apps5.mineco.gob.pe"}, 6, CodeNetwork},
+		// syscall.Errno satisfies net.Error, but a bare errno from the file
+		// system (a read-only MEF_HOME, a full disk) is not a network failure:
+		// "check connectivity" would send the user the wrong way.
+		{&os.PathError{Op: "open", Path: "/ro/mef.db", Err: syscall.EACCES}, 1, CodeInternal},
+		{fmt.Errorf("sync: %w", &os.PathError{Op: "write", Path: "/full/mef.db", Err: syscall.ENOSPC}), 1, CodeInternal},
 	}
 	for _, c := range cases {
 		e := AsError(c.err)

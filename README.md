@@ -1,19 +1,31 @@
-<img width="1600" height="500" alt="MEF-MCP _ README banner _ 1600 × 500 (2)" src="https://github.com/user-attachments/assets/883a3817-d57f-4564-bcae-4f84138a14af" />
+<img width="1600" height="500" alt="mef-mcp: datos del Ministerio de Economía y Finanzas del Perú por MCP y línea de comandos" src="https://github.com/user-attachments/assets/883a3817-d57f-4564-bcae-4f84138a14af" />
 
 
 
-# mef-mcp — datos del MEF del Perú para agentes y personas
+# mef-mcp: datos del MEF del Perú (presupuesto público, Consulta Amigable e Invierte.pe) por MCP y línea de comandos
 
 <!-- mcp-name: io.github.JOSETRA44/mef-mcp -->
 
-CLI y servidor MCP para los datos públicos del **Ministerio de Economía y Finanzas del Perú**: la ejecución diaria del gasto público (Consulta Amigable, 1999 a hoy), el portal de Datos Abiertos y el seguimiento de inversiones de Invierte.pe. **16 herramientas** que no solo consultan: buscan entidades por nombre, calculan los agregados y escriben el entregable en Excel, HTML o Markdown.
+**mef-mcp** consulta en vivo los datos públicos del **Ministerio de Economía y Finanzas del Perú (MEF)**:
 
-Un binario Go, sin credenciales ni runtime, que arranca en ~37 ms.
+- **Ejecución del presupuesto público** de cada ministerio, gobierno regional y municipalidad: PIA, PIM, certificación, devengado y avance de ejecución, desde 1999 hasta hoy (fuente: Consulta Amigable, actualizada a diario).
+- **Proyectos de inversión pública** de Invierte.pe: búsqueda por nombre o CUI, estado, costo, avance, contratos SEACE y obras.
+- **Datos Abiertos del MEF**: catálogo, consulta de recursos y carga a una base SQLite local para analizarlos con SQL.
 
+Se usa de dos formas: como **servidor MCP** (Model Context Protocol), para que un asistente de IA como Claude, Cursor o VS Code consulte los datos y cite las cifras oficiales, y como **programa de línea de comandos** (`mef`) que exporta a tabla, CSV, JSON, Excel, HTML o Markdown. No necesita cuenta ni clave de API: todas las fuentes son públicas.
+
+Está pensado para estudiantes y docentes de economía, periodistas de datos, investigadores y cualquier persona que quiera seguir el gasto público del Perú sin descargar y cruzar hojas de cálculo a mano.
+
+**English:** MCP server and command-line tool for live open data from Peru's Ministry of Economy and Finance (MEF): public budget execution by entity, region and year (Consulta Amigable), public investment projects (Invierte.pe) and the MEF open-data portal. No API key required.
+
+Autor: **José Gabriel Huanaco Muñoz** ([@JOSETRA44](https://github.com/JOSETRA44)), estudiante de Economía de la Universidad Nacional de San Agustín de Arequipa (UNSA). Proyecto independiente, sin afiliación con el MEF.
+
+[![CI](https://github.com/JOSETRA44/MEF-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/JOSETRA44/MEF-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/version-0.2.0-informational.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/go-1.26-00ADD8.svg)](go.mod)
-[![Tests](https://img.shields.io/badge/tests-115%20hermeticos-brightgreen.svg)](#desarrollo)
+
+Un solo binario de Go por programa, sin CGO ni runtime adicional, con 16 tools MCP que no solo consultan: buscan entidades por nombre, calculan los agregados y escriben el entregable en Excel, HTML o Markdown.
 
 ## Qué puedes preguntarle
 
@@ -56,9 +68,9 @@ Comprobación de exactitud: `mef amigable gasto --by nivel` dio PIM 287 487 003 
 
 ## Instalación
 
-**Requisito:** Go ≥ 1.26 para compilar. El binario resultante no necesita nada más: ni CGO ni runtime.
+### Desde el código (recomendado hoy; Windows, macOS y Linux)
 
-> **Estado de publicación:** el paquete npm (`npx -y mef-mcp`), `go install github.com/JOSETRA44/mef-mcp/...@latest` y los releases de GitHub **aún no están publicados**. Hoy se instala desde el código fuente.
+**Requisito:** Go ≥ 1.26 para compilar. El binario resultante no necesita nada más: ni CGO ni runtime.
 
 ```bash
 git clone https://github.com/JOSETRA44/mef-mcp
@@ -68,7 +80,19 @@ mef --version               # mef 0.2.0
 mef ayuda                   # el mapa completo del servidor
 ```
 
-Si `mef` no se encuentra, agrega `$(go env GOPATH)/bin` al PATH. En Windows es `%USERPROFILE%\go\bin`.
+Sin clonar el repositorio, `go install github.com/JOSETRA44/mef-mcp/cmd/...@latest` instala lo mismo desde el último commit de `main` (todavía no hay etiquetas de versión).
+
+Si `mef` no se encuentra, agrega `$(go env GOPATH)/bin` al PATH. En Windows es `%USERPROFILE%\go\bin`. En macOS y Linux, `./scripts/install.sh` hace lo mismo que `go install ./cmd/...` y avisa si falta el PATH.
+
+### Con npm (`npx`)
+
+La versión 0.2.0 está publicada en npm como [`mef-mcp`](https://www.npmjs.com/package/mef-mcp) y trae binarios precompilados para Windows, macOS y Linux (x64 y arm64). En Windows se registra como servidor con `npx -y mef-mcp`.
+
+> **Problema conocido en 0.2.0:** en macOS y Linux los binarios de ese paquete se publicaron sin permiso de ejecución, así que `npx mef-mcp` no llega a arrancar. Está corregido en este repositorio (el lanzador repara el permiso y el empaquetado ya no depende del sistema de quien publica) y se resolverá con la próxima versión en npm. Mientras tanto, en esos sistemas instala desde el código.
+
+### Releases de GitHub
+
+Aún no hay releases publicados. Cuando existan, traerán binarios para Windows, macOS y Linux, y `./scripts/install.sh --release` (o `.\scripts\install.ps1 -FromRelease` en Windows) los instalará sin Go. El proceso está descrito en [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Claude Code
 
@@ -268,19 +292,23 @@ arsenal run inei ... -f csv   # une por departamento en tu herramienta de análi
 ```bash
 go build ./...
 go vet ./...
-go test ./...           # 115 tests herméticos: sin red, desde fixtures reales en testdata/
+go test ./...           # herméticos: sin red, desde fixtures reales en testdata/
 gofmt -l .              # debe salir vacío
+node --test npm/test/launch.test.js   # el lanzador del paquete npm
 ```
+
+La integración continua ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) corre en cada push y pull request: compila y ejecuta los tests en Linux, Windows y macOS, y además `go mod tidy -diff`, `gofmt`, `go vet` para los seis destinos del release, `staticcheck`, los tests con `-race` y `govulncheck`. Los cambios que afectan al empaquetado pasan también por un ensayo completo del release sin publicar nada ([`release-dry-run.yml`](.github/workflows/release-dry-run.yml)).
 
 | Documento | Para qué |
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Cómo una sola declaración por comando produce el CLI, la tool MCP y el manifiesto |
 | [docs/ADDING-A-MODULE.md](docs/ADDING-A-MODULE.md) | Agregar una fuente del MEF: un paquete y una línea |
 | [docs/SOURCES.md](docs/SOURCES.md) | Los endpoints reales y sus rarezas, con fecha de verificación |
+| [docs/RELEASING.md](docs/RELEASING.md) | Cómo se publica una versión: etiqueta, release en borrador, paquetes npm |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contrato del arsenal, fixtures y expectativas de un PR |
 
 Este proyecto no está afiliado al MEF. Los datos provienen de sus servicios públicos, que no documentan una API oficial y pueden cambiar sin aviso.
 
-## Licencia
+## Autoría y licencia
 
-MIT, ver [LICENSE](LICENSE).
+Creado y mantenido por José Gabriel Huanaco Muñoz ([@JOSETRA44](https://github.com/JOSETRA44)). Licencia MIT, ver [LICENSE](LICENSE).

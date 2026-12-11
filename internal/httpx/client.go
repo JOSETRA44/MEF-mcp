@@ -125,9 +125,14 @@ func encodeBody(req core.Request) ([]byte, string, error) {
 	return nil, "", nil
 }
 
-// fullURL appends the query verbatim, preserving parameter order when the
-// caller encoded it through OrderedQuery (see amigable).
-func fullURL(req core.Request) string {
+// requestTarget is the URL actually requested and used as the cache key.
+// Do, DoFresh and Stream all derive it here so they cannot drift: `mef doctor`
+// must probe the URL a command caches. A pre-encoded "_raw" query is appended
+// verbatim to preserve Consulta Amigable's parameter order (see rawQuery).
+func requestTarget(req core.Request) string {
+	if raw, ok := rawQuery(req); ok {
+		return req.URL + "?" + raw
+	}
 	if len(req.Query) == 0 {
 		return req.URL
 	}
@@ -140,12 +145,7 @@ func (c *Client) Do(ctx context.Context, req core.Request) (*core.Response, erro
 	if err != nil {
 		return nil, core.Wrap(core.CodeInternal, err, "", "encoding request body: %v", err)
 	}
-	target := req.URL
-	if raw, ok := rawQuery(req); ok {
-		target = req.URL + "?" + raw
-	} else {
-		target = fullURL(req)
-	}
+	target := requestTarget(req)
 	key := cache.Key(req.Method, target, nil, body)
 
 	if c.Cache != nil && c.Mode == CacheNormal {
@@ -175,11 +175,7 @@ func (c *Client) DoFresh(ctx context.Context, req core.Request) (*core.Response,
 	if err != nil {
 		return nil, core.Wrap(core.CodeInternal, err, "", "encoding request body: %v", err)
 	}
-	target := fullURL(req)
-	if raw, ok := rawQuery(req); ok {
-		target = req.URL + "?" + raw
-	}
-	return c.fetch(ctx, req, target, body, ctype)
+	return c.fetch(ctx, req, requestTarget(req), body, ctype)
 }
 
 // rawQuery lets a module pass a pre-encoded, order-preserving query string
@@ -341,7 +337,7 @@ func (c *Client) Stream(ctx context.Context, req core.Request) (core.StreamBody,
 	if err != nil {
 		return nil, core.Wrap(core.CodeInternal, err, "", "encoding request body: %v", err)
 	}
-	target := fullURL(req)
+	target := requestTarget(req)
 	u, err := url.Parse(target)
 	if err != nil {
 		return nil, core.Wrap(core.CodeInternal, err, "", "bad URL %q", target)

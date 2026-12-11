@@ -142,6 +142,45 @@ func TestOrderedQueryKeepsDrillDownOrder(t *testing.T) {
 	}
 }
 
+// Do, DoFresh and Stream must request the same URL for the same request:
+// a pre-encoded "_raw" query is sent verbatim by all three, never re-encoded
+// as a literal "_raw=" parameter.
+func TestEveryEntryPointSendsTheOrderedQuery(t *testing.T) {
+	want := "z=1&a=2"
+	var mu sync.Mutex
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		got = append(got, r.URL.RawQuery)
+		mu.Unlock()
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	req := core.Request{Method: "GET", URL: srv.URL, Query: url.Values{"_raw": {want}}}
+	ctx := context.Background()
+	c := client(t, CacheOff)
+	if _, err := c.Do(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DoFresh(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Stream(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.Copy(io.Discard, s)
+	s.Close()
+	if len(got) != 3 {
+		t.Fatalf("requests: %v", got)
+	}
+	for i, q := range got {
+		if q != want {
+			t.Errorf("entry point %d sent %q, want %q", i, q, want)
+		}
+	}
+}
+
 func TestSingleflightCollapsesConcurrentCalls(t *testing.T) {
 	var n atomic.Int32
 	release := make(chan struct{})
