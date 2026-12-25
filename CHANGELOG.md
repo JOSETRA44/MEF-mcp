@@ -4,6 +4,42 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Accuracy audit against the live MEF sources (2026-12-25). No version bump.
+
+### Fixed
+
+- Pliego, provincia and tipo de recurso codes are only unique under their
+  parent: `where=["pliego=011"]` summed M. DE SALUD and DESPACHO PRESIDENCIAL.
+  Such a filter now fails with a usage error listing the options,
+  `mef_entidades` returns `sector=11,pliego=011`, groupings with repeated codes
+  say so in `meta.codigos_repetidos`, and `mef_serie` no longer chains two
+  entities with the same code into one series.
+- A filter key that does not exist (`sector=77`, `nivel=X`) returned an empty
+  success; it is now `not_found` (or `usage` for nivel).
+- Consulta Amigable years: 1999–2011 returned the navigator's error page as an
+  empty result, and a year it does not list came back as the current year.
+  The range is now 2012–current, the error page is an `api` error and the
+  served year must match the requested one.
+- `avance_pct` is null when there is no PIM (it read 0 %), and ranking by
+  avance puts those rows last.
+- Totals are rounded to the cent (JSON showed 270167218058.84003).
+- The datastore's new HTTP 400 "Recurso o filtros invalidos" is a `usage`
+  error listing the resource's columns, or `not_found` for an unknown
+  resource, instead of "retry later"; `meta.total_registros` exposes the
+  upstream row count.
+- `mef --version` and the MCP `serverInfo.version` reported a Go
+  pseudo-version (0.2.2-0.2026…) for builds from a checkout.
+- Timeout hints are specific to the source; years are not printed as "2,024".
+
+### Changed
+
+- `mef doctor` adds a `fix` column and `Fix:` lines for every failing source,
+  and checks that Consulta Amigable serves the current year.
+- Docs re-verified live on 2026-12-25 (75 datasets, latencies, error shapes);
+  Invierte.pe could not be reached that day and is documented as unverified.
+
 ## [0.2.1] - 2026-12-11
 
 ### Added
