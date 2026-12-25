@@ -5,8 +5,8 @@
 package version
 
 import (
+	"regexp"
 	"runtime/debug"
-	"strings"
 )
 
 // Version is bumped by hand on release. `go install ...@vX.Y.Z` builds report
@@ -19,17 +19,31 @@ const Name = "mef"
 // Get returns the module version stamped by `go install pkg@vX.Y.Z`, falling
 // back to the constant otherwise.
 //
-// Go also stamps a pseudo-version ("v0.0.0-20260911203120-40de1128+dirty")
-// when installing from a checkout with no release tag. Reporting that would
-// tell a user they run 0.0.0, so pseudo-versions are ignored in favour of the
-// constant, which is what server.json and the npm wrapper agree with.
+// Go also stamps pseudo-versions: "v0.0.0-20260911203120-40de1128" with no
+// tag, but "v0.2.2-0.20261211130604-cc7922178f97" for a commit after v0.2.1
+// (go build from a checkout, or go install @main). Neither names a release:
+// the second claims a 0.2.2 that does not exist. Only a plain release tag is
+// trusted; everything else reports the constant, which is what server.json
+// and the npm wrapper agree with.
 func Get() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
-		v := info.Main.Version
-		if v != "" && v != "(devel)" && v[0] == 'v' &&
-			!strings.HasPrefix(v, "v0.0.0-") && !strings.Contains(v, "+dirty") {
-			return v[1:]
-		}
+		return resolve(info.Main.Version)
 	}
 	return Version
+}
+
+// reRelease matches a release tag: vMAJOR.MINOR.PATCH with an optional
+// prerelease that is not a pseudo-version timestamp.
+var reRelease = regexp.MustCompile(`^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$`)
+
+// rePseudo matches the timestamp-and-revision suffix of every pseudo-version
+// form (vX.0.0-T-R, vX.Y.Z-pre.0.T-R, vX.Y.Z-0.T-R).
+var rePseudo = regexp.MustCompile(`\d{14}-[0-9a-f]{12}$`)
+
+func resolve(stamped string) string {
+	m := reRelease.FindStringSubmatch(stamped)
+	if m == nil || rePseudo.MatchString(stamped) {
+		return Version
+	}
+	return m[1]
 }
