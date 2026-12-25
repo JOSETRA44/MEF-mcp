@@ -154,7 +154,9 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 	for _, r := range results {
 		truncated = truncated || r.trunc
 		var pim, dev float64
+		budgetless := false
 		for _, l := range r.lines {
+			budgetless = budgetless || l.NoBudget
 			if _, seen := byCode[l.Code]; !seen {
 				order = append(order, l.Code)
 				names[l.Code] = l.Name
@@ -163,9 +165,14 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 			pim += l.PIM
 			dev += l.Devengado
 		}
-		perYear = append(perYear, map[string]any{
-			"anio": r.year, "pim": pim, "devengado": dev, "avance_pct": analysis.Pct(dev, pim), "filas": len(r.lines),
-		})
+		year := map[string]any{"anio": r.year, "pim": pim, "devengado": dev, "avance_pct": analysis.Pct(dev, pim), "filas": len(r.lines)}
+		if budgetless || pim == 0 {
+			year["avance_pct"] = nil
+		}
+		if budgetless {
+			year["pim"] = nil
+		}
+		perYear = append(perYear, year)
 		trendLabels = append(trendLabels, strconv.Itoa(r.year))
 		trendTotals = append(trendTotals, dev)
 	}
@@ -191,10 +198,10 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 			}
 			row := core.Row{
 				"anio": c.year, "codigo": c.line.Code, "nombre": c.line.Name,
-				"pim": c.line.PIM, "devengado": c.line.Devengado, "avance_pct": c.line.AvancePct,
+				"pim": c.line.PIM, "devengado": c.line.Devengado, "avance_pct": c.line.Avance(),
 			}
 			if c.line.NoBudget {
-				row["pim"], row["avance_pct"] = nil, nil
+				row["pim"] = nil
 			}
 			if havePrev && prev != 0 {
 				row["variacion_pct"] = analysis.Pct(c.line.Devengado-prev, prev)

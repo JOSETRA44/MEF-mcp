@@ -433,7 +433,7 @@ func totalsRow(totals any, cols []string) core.Row {
 	row := core.Row{
 		"codigo": "", "nombre": "TOTAL", "pia": m.PIA, "pim": m.PIM, "certificacion": m.Certificado,
 		"compromiso_anual": m.CompAnual, "compromiso_mensual": m.CompMensual,
-		"devengado": m.Devengado, "girado": m.Girado, "avance_pct": m.AvancePct,
+		"devengado": m.Devengado, "girado": m.Girado, "avance_pct": m.Avance(),
 	}
 	out := core.Row{}
 	for _, c := range cols {

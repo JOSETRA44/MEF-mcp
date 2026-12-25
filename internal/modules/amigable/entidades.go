@@ -163,7 +163,7 @@ func (m *Module) runEntidades(ctx context.Context, env *core.Env, in core.Input,
 		row := core.Row{
 			"dimension": f.dim.Alias, "codigo": f.line.Code, "nombre": f.line.Name,
 			"filtro": f.dim.Alias + "=" + f.line.Code,
-			"pim":    f.line.PIM, "devengado": f.line.Devengado, "avance_pct": f.line.AvancePct,
+			"pim":    f.line.PIM, "devengado": f.line.Devengado, "avance_pct": f.line.Avance(),
 		}
 		if err := sink.Emit(row); err != nil {
 			return nil, err

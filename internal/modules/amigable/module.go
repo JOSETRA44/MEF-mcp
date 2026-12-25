@@ -342,6 +342,16 @@ func SortLines(lines []Line, key string, desc bool) {
 		return 0
 	}
 	less := func(i, j int) bool { return value(lines[i]) < value(lines[j]) }
+	if key == "avance" || key == "avance_pct" {
+		// Rows with no PIM have no avance: they are neither leaders nor
+		// laggards, so they go last in either direction.
+		sort.SliceStable(lines, func(i, j int) bool { return lines[i].Avance() != nil && lines[j].Avance() == nil })
+		n := 0
+		for n < len(lines) && lines[n].Avance() != nil {
+			n++
+		}
+		lines = lines[:n]
+	}
 	switch key {
 	case "nombre":
 		less = func(i, j int) bool { return normalize(lines[i].Name) < normalize(lines[j].Name) }
@@ -359,13 +369,13 @@ func lineRow(l Line) core.Row {
 	r := core.Row{
 		"codigo": l.Code, "nombre": l.Name, "pia": l.PIA, "pim": l.PIM, "certificacion": l.Certificado,
 		"compromiso_anual": l.CompAnual, "compromiso_mensual": l.CompMensual,
-		"devengado": l.Devengado, "girado": l.Girado, "avance_pct": l.AvancePct,
+		"devengado": l.Devengado, "girado": l.Girado, "avance_pct": l.Avance(),
 	}
 	if l.ShownCode != "" {
 		r["codigo_mostrado"] = l.ShownCode
 	}
 	if l.NoBudget {
-		r["pia"], r["pim"], r["avance_pct"] = nil, nil, nil
+		r["pia"], r["pim"] = nil, nil
 	}
 	return r
 }

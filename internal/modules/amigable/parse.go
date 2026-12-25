@@ -1,6 +1,7 @@
 package amigable
 
 import (
+	"encoding/json"
 	"html"
 	"math"
 	"regexp"
@@ -24,6 +25,26 @@ type Line struct {
 	AvancePct   float64 `json:"avance_pct"`
 	// NoBudget marks rows without PIA/PIM (time dimensions).
 	NoBudget bool `json:"-"`
+}
+
+// Avance is devengado ÷ PIM as published, or nil when there is no PIM to
+// divide by: time dimensions carry no budget, and some dimensions (tipo de
+// recurso, mancomunidad pliegos) report PIM 0 next to real devengado. A 0 %
+// there would read as "executed nothing", which the source does not say.
+func (l Line) Avance() any {
+	if l.NoBudget || l.PIM == 0 {
+		return nil
+	}
+	return l.AvancePct
+}
+
+// MarshalJSON renders avance_pct through Avance so a missing ratio is null.
+func (l Line) MarshalJSON() ([]byte, error) {
+	type plain Line
+	return json.Marshal(struct {
+		plain
+		AvancePct any `json:"avance_pct"`
+	}{plain(l), l.Avance()})
 }
 
 // Page is a parsed navigator response.
