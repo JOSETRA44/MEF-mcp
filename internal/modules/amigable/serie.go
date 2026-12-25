@@ -24,7 +24,7 @@ func (m *Module) serie() *core.Command {
 
 Use it for any question about evolution, history or comparison over time ("¿cómo ha evolucionado la inversión de Cusco desde 2019?", "compara 2024 y 2025"). It replaces calling mef_gasto once per year: the years are fetched concurrently and the arithmetic (variación, totales por año) is already done, so the figures you report are not hand-added.
 
-Parameters mirror mef_gasto: "by" is the dimension to group (sector, pliego, departamento-meta…), "where" the ordered drill-down filters, "type" todo/actividad/proyecto. "from" and "to" are fiscal years (1999–current, at most 20 years).
+Parameters mirror mef_gasto: "by" is the dimension to group (sector, pliego, departamento-meta…), "where" the ordered drill-down filters, "type" todo/actividad/proyecto. "from" and "to" are fiscal years (2012–current, at most 20 years).
 
 Behaviour: one upstream request per year (1–2 s each, concurrent, cached on disk); a grouping with more than 1000 rows per year is truncated and meta.truncated says so — narrow it with "where". The current year is partial by definition: meta.last_updated carries MEF's cut-off date. Rows come sorted by group and year, so a table reads as a series.`,
 		Params: []core.Param{
@@ -67,13 +67,13 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 		to = current
 	}
 	if from == 0 {
-		from = max(1999, to-4)
+		from = max(MinYear, to-4)
 	}
 	if from > to {
 		from, to = to, from
 	}
-	if from < 1999 || to > current {
-		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers 1999–%d.", current), "year range %d–%d is out of range", from, to)
+	if from < MinYear || to > current {
+		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers %d–%d here; 1999–2011 are only on MEF's website, in an older navigator mef does not read.", MinYear, current), "year range %d–%d is out of range", from, to)
 	}
 	if to-from+1 > maxSpan {
 		return nil, core.Usagef(fmt.Sprintf("Ask for at most %d years at a time.", maxSpan), "range of %d years is too wide", to-from+1)

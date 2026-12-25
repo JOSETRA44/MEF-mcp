@@ -22,6 +22,22 @@ import (
 // BaseURL is the navigator endpoint.
 const BaseURL = "https://apps5.mineco.gob.pe/transparencia/Navegador/Navegar_7.aspx"
 
+// MinYear is the first fiscal year Navegar_7 answers. The navigator's year
+// list starts at 1999, but for 1999–2011 this page answers with its error page
+// ("col8 is neither a DataColumn nor a DataRelation", verified 2026-12-25):
+// those years live in an older navigator with fewer columns (no
+// certificación), which mef does not read.
+const MinYear = 2012
+
+// checkYear validates a fiscal year against what the navigator serves.
+func checkYear(year, current int) error {
+	if year < MinYear || year > current {
+		return core.Usagef(fmt.Sprintf("Consulta Amigable covers %d–%d here; 1999–2011 are only on MEF's website, in an older navigator mef does not read.", MinYear, current),
+			"year %d is out of range", year)
+	}
+	return nil
+}
+
 // PageSize is the largest page the navigator honours.
 const PageSize = 1000
 
@@ -129,7 +145,7 @@ func (m *Module) gasto() *core.Command {
 		{Name: "where", Type: core.TypeStringList, Short: "w",
 			Help: `Drill-down filters as DIMENSION=KEY, applied in order, e.g. ["nivel=E","sector=01"]. Keys are the "codigo" column of a previous grouping.`},
 		{Name: "year", Type: core.TypeInt, Default: 0, Short: "y", Min: core.IntPtr(0), Max: core.IntPtr(2100),
-			Help: "Fiscal year 1999–current, e.g. 2026. 0 or omitted = current year."},
+			Help: "Fiscal year 2012–current, e.g. 2026. 0 or omitted = current year."},
 		{Name: "type", Type: core.TypeString, Default: "todo", Enum: []string{"todo", "actividad", "proyecto"},
 			Help: `Spending type: "todo" (actividades y proyectos), "actividad" (gasto corriente/operativo) or "proyecto" (inversión).`},
 		{Name: "sort", Type: core.TypeString, Default: "", Enum: []string{"", "devengado", "pim", "pia", "certificacion", "compromiso_anual", "compromiso_mensual", "girado", "avance", "nombre", "codigo"},
@@ -145,7 +161,7 @@ func (m *Module) gasto() *core.Command {
 		Tool:    "mef_gasto",
 		Title:   "Ejecución del gasto público (Consulta Amigable)",
 		Summary: "Budget execution (PIA, PIM, certificado, compromiso, devengado, girado, avance %) grouped by any dimension",
-		Description: `Returns Peru's public spending execution from MEF's Consulta Amigable, updated daily, for fiscal years 1999 to today: PIA (initial budget), PIM (modified budget), certificación, compromiso anual/mensual, devengado (accrued — the standard "execution" figure), girado (paid) and avance_pct (devengado / PIM × 100), all in soles.
+		Description: `Returns Peru's public spending execution from MEF's Consulta Amigable, updated daily, for fiscal years 2012 to today: PIA (initial budget), PIM (modified budget), certificación, compromiso anual/mensual, devengado (accrued — the standard "execution" figure), girado (paid) and avance_pct (devengado / PIM × 100), all in soles.
 
 Use it for "how much has X spent", "which regions/sectors execute least", "execution by month", or any drill-down: group with "by" (e.g. sector, pliego, ejecutora, departamento-meta, funcion, generica, fuente, mes) and narrow with ordered "where" filters whose keys come from the "codigo" column of a previous call — e.g. first by=sector, then where=["sector=11"] by=pliego. Nivel accepts E/R/M or nacional/regional/local.
 
@@ -176,8 +192,8 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	if year == 0 {
 		year = current
 	}
-	if year < 1999 || year > current {
-		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers 1999–%d.", current), "year %d is out of range", year)
+	if err := checkYear(year, current); err != nil {
+		return nil, err
 	}
 	where, err := in.Pairs("where")
 	if err != nil {

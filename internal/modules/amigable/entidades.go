@@ -66,8 +66,8 @@ func (m *Module) runEntidades(ctx context.Context, env *core.Env, in core.Input,
 	if year == 0 {
 		year = current
 	}
-	if year < 1999 || year > current {
-		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers 1999–%d.", current), "year %d is out of range", year)
+	if err := checkYear(year, current); err != nil {
+		return nil, err
 	}
 	where, err := in.Pairs("where")
 	if err != nil {
