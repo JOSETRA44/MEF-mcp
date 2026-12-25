@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -222,5 +223,14 @@ func TestPostFormAndJSONBodies(t *testing.T) {
 	c.Do(context.Background(), core.Request{Method: "POST", URL: srv.URL, JSON: map[string]string{"dataset": "x"}})
 	if ctype != "application/json" || body != `{"dataset":"x"}` {
 		t.Fatalf("json: %s %s", ctype, body)
+	}
+}
+
+func TestTimeoutHintFitsTheHost(t *testing.T) {
+	if h := TimeoutHint("ofi5.mef.gob.pe"); strings.Contains(h, "meta") || !strings.Contains(h, "mef doctor") {
+		t.Fatalf("invierte hint: %q", h)
+	}
+	if h := TimeoutHint("apps5.mineco.gob.pe"); !strings.Contains(h, "--where") {
+		t.Fatalf("amigable hint: %q", h)
 	}
 }

@@ -247,9 +247,20 @@ func (c *Client) fetch(ctx context.Context, req core.Request, target string, bod
 		return nil, core.Wrap(core.CodeAPI, lastErr, "", "%s answered HTTP %d after %d attempts", u.Host, se.status, c.MaxRetries+1)
 	}
 	if lastErr != nil && (errors.Is(lastErr, context.DeadlineExceeded) || isTimeout(lastErr)) {
-		return nil, core.Wrap(core.CodeNetwork, lastErr, "The MEF source is slow; some dimensions (meta, finalidad) take 30s+. Retry, or narrow the query.", "timed out after %s waiting for %s", timeout, u.Host)
+		return nil, core.Wrap(core.CodeNetwork, lastErr, TimeoutHint(u.Host), "timed out after %s waiting for %s", timeout, u.Host)
 	}
 	return nil, core.Wrap(core.CodeNetwork, lastErr, "", "could not reach %s: %v", u.Host, lastErr)
+}
+
+// TimeoutHint says what a timeout means for each MEF host. Only Consulta
+// Amigable has slow-by-design queries; the same advice for Invierte.pe (whose
+// host stopped answering from two networks on 2026-12-25) sent users
+// narrowing a query that could not be narrowed.
+func TimeoutHint(host string) string {
+	if strings.HasPrefix(host, "apps5.") {
+		return "Consulta Amigable is slow on big groupings (meta, finalidad, actividad: 10–45 s without filters). Retry, or narrow the query with --where; run `mef doctor` if it persists."
+	}
+	return fmt.Sprintf("%s did not answer in time. Retry later; run `mef doctor` to see whether it is down or unreachable from your network.", host)
 }
 
 type statusError struct{ status int }
