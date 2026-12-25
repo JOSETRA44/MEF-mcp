@@ -27,7 +27,7 @@ Montos en soles (PEN). Fuente: glosario de Consulta Amigable, MEF.
 | Compromiso mensual (atención) | Parte del compromiso anual que se atiende en el mes. |
 | Devengado | Obligación de pago reconocida tras la entrega del bien o servicio. **Es la cifra estándar de "ejecución".** |
 | Girado | Monto efectivamente pagado (giro de cheque/transferencia). |
-| Avance % | Devengado ÷ PIM × 100. |
+| Avance % | Devengado ÷ PIM × 100. Vacío (null) cuando no hay PIM: mes y trimestre no tienen presupuesto, y tipo de recurso trae PIM 0 en casi todas sus filas. |
 
 ## Niveles de gobierno
 - **E** Gobierno Nacional · **R** Gobiernos Regionales · **M** Gobiernos Locales (municipalidades y mancomunidades).
@@ -45,6 +45,8 @@ Montos en soles (PEN). Fuente: glosario de Consulta Amigable, MEF.
 
 ## Buenas prácticas
 - Compara avance usando devengado/PIM, no PIA.
+- Los códigos de pliego solo son únicos dentro de su sector (011 es M. DE SALUD en el sector 11 y DESPACHO PRESIDENCIAL en el 01): filtra siempre sector antes de pliego, como en el filtro que devuelve mef_entidades (sector=11,pliego=011). Lo mismo vale para provincia (dentro de departamento) y tipo de recurso (dentro de rubro).
+- Consulta Amigable cubre aquí de 2012 al año en curso; 1999–2011 solo están en la web del MEF, en otro navegador.
 - Para un año en curso, la ejecución crece mes a mes: indica la fecha de corte (meta.last_updated).
 `
 
@@ -105,7 +107,7 @@ func addPrompts(srv *mcp.Server) {
 			return user("Análisis de ejecución presupuestal", fmt.Sprintf(`Analiza la ejecución presupuestal de %s en %s con datos del MEF.
 
 1. Lee mef://guia para usar bien PIA, PIM y devengado.
-2. Ubica el ámbito con mef_gasto: agrupa por nivel, luego sector/pliego (o departamento-meta para regiones) hasta encontrar su código.
+2. Ubica el ámbito con mef_gasto: agrupa por nivel, luego sector y pliego (siempre con el sector fijado antes del pliego; o departamento-meta para regiones) hasta encontrar su código, o usa mef_entidades.
 3. Con ese filtro, obtén: avance global (devengado/PIM), desglose por genérica de gasto, por fuente de financiamiento y por mes.
 4. Compara con el mismo corte del año anterior (year - 1).
 5. Reporta: cifras clave en soles, avance %%, qué rubros rezagan, tendencia mensual y la fecha de corte (meta.last_updated). Cita la fuente: Consulta Amigable, MEF.`, ambito, anio)), nil
