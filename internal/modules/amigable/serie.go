@@ -139,6 +139,33 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 		}
 	}
 
+	// A code that repeats inside any year (pliego without sector, provincia
+	// without departamento) is not a key: those groups are told apart by
+	// name too, so two entities never share one series.
+	repeated := map[string]bool{}
+	total := 0
+	for _, r := range results {
+		seen := map[string]bool{}
+		for _, l := range r.lines {
+			if seen[l.Code] {
+				repeated[l.Code] = true
+			}
+			seen[l.Code] = true
+		}
+		total += len(r.lines)
+	}
+	if total == 0 && len(base.Filters) > 0 {
+		if err := m.checkExists(ctx, env, base); err != nil {
+			return nil, err
+		}
+	}
+	keyOf := func(l Line) string {
+		if repeated[l.Code] {
+			return l.Code + "\x00" + l.Name
+		}
+		return l.Code
+	}
+
 	type cell struct {
 		line Line
 		year int
@@ -157,11 +184,12 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 		budgetless := false
 		for _, l := range r.lines {
 			budgetless = budgetless || l.NoBudget
-			if _, seen := byCode[l.Code]; !seen {
-				order = append(order, l.Code)
-				names[l.Code] = l.Name
+			k := keyOf(l)
+			if _, seen := byCode[k]; !seen {
+				order = append(order, k)
+				names[k] = l.Name
 			}
-			byCode[l.Code] = append(byCode[l.Code], cell{line: l, year: r.year})
+			byCode[k] = append(byCode[k], cell{line: l, year: r.year})
 			pim += l.PIM
 			dev += l.Devengado
 		}
@@ -234,6 +262,15 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 	}
 	if truncated {
 		res.Notes = append(res.Notes, "series truncated: narrow it with --where or raise --max")
+	}
+	if len(repeated) > 0 {
+		rep := make([]string, 0, len(repeated))
+		for c := range repeated {
+			rep = append(rep, c)
+		}
+		sort.Strings(rep)
+		res.Notes = append(res.Notes, repeatedNote(base.GroupBy, rep))
+		res.Meta["codigos_repetidos"] = rep
 	}
 	if to == current {
 		res.Notes = append(res.Notes, fmt.Sprintf("%d is still in progress: its execution is partial as of %s", current, lastUpdated))

@@ -10,7 +10,7 @@ import (
 )
 
 // timeoutFor gives the slow dimensions room: grouping by meta or finalidad
-// without filters takes MEF 15–30 s, sometimes more.
+// without filters takes MEF 10–45 s, sometimes more.
 func timeoutFor(q Query) int {
 	if q.GroupBy.Slow {
 		return 150

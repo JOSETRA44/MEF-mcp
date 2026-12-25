@@ -109,7 +109,11 @@ func BuildQuery(year int, tipo, by string, where [][2]string, page, size int) (Q
 			return q, core.Usagef("", "dimension %q filtered twice", d.Alias)
 		}
 		used[d.Code] = true
-		q.Filters = append(q.Filters, Filter{Dim: d, Value: normalizeValue(d, kv[1])})
+		v := normalizeValue(d, kv[1])
+		if d.Code == 1 && !validNivel[v] {
+			return q, core.Usagef(`nivel is E (nacional), R (regional) or M (local); "nacional", "regional" and "local" also work.`, "unknown nivel %q", kv[1])
+		}
+		q.Filters = append(q.Filters, Filter{Dim: d, Value: v})
 	}
 	if used[g.Code] {
 		return q, core.Usagef("Group by a different dimension than the ones you filter on.", "cannot group by %q while also filtering on it", g.Alias)
@@ -163,11 +167,11 @@ func (m *Module) gasto() *core.Command {
 		Summary: "Budget execution (PIA, PIM, certificado, compromiso, devengado, girado, avance %) grouped by any dimension",
 		Description: `Returns Peru's public spending execution from MEF's Consulta Amigable, updated daily, for fiscal years 2012 to today: PIA (initial budget), PIM (modified budget), certificación, compromiso anual/mensual, devengado (accrued — the standard "execution" figure), girado (paid) and avance_pct (devengado / PIM × 100), all in soles.
 
-Use it for "how much has X spent", "which regions/sectors execute least", "execution by month", or any drill-down: group with "by" (e.g. sector, pliego, ejecutora, departamento-meta, funcion, generica, fuente, mes) and narrow with ordered "where" filters whose keys come from the "codigo" column of a previous call — e.g. first by=sector, then where=["sector=11"] by=pliego. Nivel accepts E/R/M or nacional/regional/local.
+Use it for "how much has X spent", "which regions/sectors execute least", "execution by month", or any drill-down: group with "by" (e.g. sector, pliego, ejecutora, departamento-meta, funcion, generica, fuente, mes) and narrow with ordered "where" filters whose keys come from the "codigo" column of a previous call — e.g. first by=sector, then where=["sector=11"] by=pliego, then where=["sector=11","pliego=011"]. Nivel accepts E/R/M or nacional/regional/local.
 
 With "sort" the ranking is computed here — "sort=devengado" for the biggest spenders, "sort=avance" with "desc=false" for the laggards — so a top-10 needs no arithmetic on your side; combine it with "max". For several years at once use mef_serie, for conclusions mef_analizar, for a file mef_reporte, and to turn an institution's name into a filter mef_entidades.
 
-Behaviour: one upstream request per page (up to 1000 rows), about 1–2 s; grouping by meta, finalidad or actividad without filters takes 15–30 s upstream. Responses are cached on disk for hours (meta.last_updated shows MEF's own refresh date). An empty result means no spending matches, not an error. Invalid dimensions or a dimension both filtered and grouped fail with a usage error listing valid names.
+Behaviour: one upstream request per page (up to 1000 rows), about 1–2 s; grouping by grupo, actividad, finalidad or meta without filters takes 10–45 s upstream (measured 2026-12-25). Responses are cached on disk for hours (meta.last_updated shows MEF's own refresh date). An empty result means no spending matches, not an error; a filter key that does not exist fails with not_found. Invalid dimensions or a dimension both filtered and grouped fail with a usage error listing valid names. Pliego codes repeat across sectors (011 is both M. DE SALUD and DESPACHO PRESIDENCIAL), provincia codes across departamentos and tipo-recurso codes across rubros: filter them after their parent (["sector=11","pliego=011"]); an ambiguous filter fails with a usage error listing the options, and a grouping with repeated codes says so in a note and in meta.codigos_repetidos.
 
 Not for: investment project sheets by CUI (use mef_inversion_ficha) or open-data files (use mef_datos_buscar). Income/revenue (ingresos) is not covered by this tool.`,
 		Params:      append(params, core.PagingParams()...),
@@ -206,8 +210,11 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		return nil, err
 	}
 
+	if err := m.checkAmbiguous(ctx, env, q); err != nil {
+		return nil, err
+	}
 	if q.GroupBy.Slow && env.Progress != nil {
-		env.Progress("grouping by %s is slow upstream (15–30 s)…", q.GroupBy.Alias)
+		env.Progress("grouping by %s is slow upstream (10–45 s)…", q.GroupBy.Alias)
 	}
 	// Sorting has to see every row before emitting any, so those requests
 	// buffer instead of streaming. sortCap keeps that bounded.
@@ -223,6 +230,7 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		cachedAll           = true
 		hasMore             bool
 		budgetless          bool
+		codes               = map[string]int{}
 	)
 	for {
 		if sortKey == "" {
@@ -248,6 +256,7 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		}
 		for _, l := range pg.Lines {
 			budgetless = budgetless || l.NoBudget
+			codes[l.Code]++
 			totals.PIA += l.PIA
 			totals.PIM += l.PIM
 			totals.Certificado += l.Certificado
@@ -279,6 +288,13 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		}
 	}
 
+	if fetched == 0 && len(q.Filters) > 0 {
+		// An empty drill-down is either genuine (nothing spent there) or a
+		// key that does not exist; only the second is an error.
+		if err := m.checkExists(ctx, env, q); err != nil {
+			return nil, err
+		}
+	}
 	if sortKey != "" {
 		SortLines(buf, sortKey, in.Bool("desc"))
 		for _, l := range buf {
@@ -313,6 +329,10 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	res := &core.Result{Columns: []string{"codigo", "nombre", "pia", "pim", "certificacion", "compromiso_anual", "compromiso_mensual", "devengado", "girado", "avance_pct"}, Data: data, Meta: meta}
 	if hasMore && !all {
 		res.Notes = append(res.Notes, "more rows available: add --all (or raise --page)")
+	}
+	if rep := repeatedCodes(codes); len(rep) > 0 {
+		res.Notes = append(res.Notes, repeatedNote(q.GroupBy, rep))
+		meta["codigos_repetidos"] = rep
 	}
 	return res, nil
 }

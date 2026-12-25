@@ -92,7 +92,10 @@ func TestSerieRejectsImpossibleRanges(t *testing.T) {
 // Names as the navigator really prints them: it abbreviates some pliegos to
 // "M. DE …" and spells others out, in the same listing.
 func entidadesFake(t *testing.T) *testutil.Fake {
-	return &testutil.Fake{Routes: []testutil.Route{{Match: "Navegar_7.aspx", Reply: testutil.Static(pageOf(
+	return &testutil.Fake{Routes: []testutil.Route{{Match: "&2=&", Reply: testutil.Static(pageOf(
+		// The sector of each pliego, found by grouping sector under it.
+		line(0, "11", "SALUD", 9000, 5000),
+	))}, {Match: "Navegar_7.aspx", Reply: testutil.Static(pageOf(
 		line(0, "011", "M. DE SALUD", 9000, 5000),
 		line(1, "010", "MINISTERIO DE EDUCACIÓN", 8000, 7000),
 		line(2, "458", "GOBIERNO REGIONAL DE PUNO", 3000, 1000),
@@ -112,13 +115,13 @@ func TestEntidadesReturnsReadyToUseFilter(t *testing.T) {
 		t.Fatalf("rows: %v", sink.Rows)
 	}
 	row := sink.Rows[0]
-	if row["filtro"] != "pliego=011" || row["dimension"] != "pliego" || row["devengado"] != 5000.0 {
+	if row["filtro"] != "sector=11,pliego=011" || row["dimension"] != "pliego" || row["devengado"] != 5000.0 {
 		t.Fatalf("row: %v", row)
 	}
 	if row["nombre"] != "M. DE SALUD" {
 		t.Fatalf("the abbreviated form must be matched: %v", row["nombre"])
 	}
-	if res.Data == nil || !strings.Contains(fmt.Sprint(res.Data), "pliego=011") {
+	if res.Data == nil || !strings.Contains(fmt.Sprint(res.Data), "sector=11,pliego=011") {
 		t.Fatalf("data should show how to use the filter: %v", res.Data)
 	}
 }
