@@ -36,8 +36,8 @@ func (m *Module) buscar() *core.Command {
 		Path:    []string{"datos", "buscar"},
 		Tool:    "mef_datos_buscar",
 		Title:   "Buscar datasets del MEF",
-		Summary: "Search MEF's open-data catalog (74 datasets, 6 categories); optionally list each dataset's resources",
-		Description: `Searches the catalog of datosabiertos.mef.gob.pe — about 74 datasets across budget (presupuesto), public investment, public accounting, debt and treasury, public-sector payroll (AIRHSP) and procurement — by a substring of title or description, and returns dataset slugs, titles, formats and tags.
+		Summary: "Search MEF's open-data catalog (75 datasets, 6 categories as of 2026-12-25); optionally list each dataset's resources",
+		Description: `Searches the catalog of datosabiertos.mef.gob.pe — about 75 datasets (meta.total_datasets has the live count) across budget (presupuesto), public investment, public accounting, debt and treasury, public-sector payroll (AIRHSP) and procurement — by a substring of title or description, and returns dataset slugs, titles, formats and tags.
 
 Use it to discover what exists before reading data: pass the returned "dataset" slug to mef_datos_dataset for its resources, then a resource_id to mef_datos_consultar or mef_sync. Set "resources" true to resolve each hit's resources in the same call (one extra request per dataset, run in parallel), which yields resource_id rows directly.
 
@@ -176,7 +176,7 @@ func (m *Module) consultar() *core.Command {
 
 Use it to inspect or extract a slice of a resource: "filter" does exact, case-sensitive equality on column names (e.g. ["SECTOR=13","DEPARTAMENTO_EJECUTORA=04"]) and "q" is a full-text search across the row. For repeated analysis, joins or aggregates over many rows prefer mef_sync followed by mef_sql, which avoids re-downloading.
 
-Behaviour: offset pagination, page_size up to 10000 rows per request, paged automatically with "all" up to "max". Latency is set by MEF's server: an unfiltered page takes 2–20 s, but any "filter" or "q" makes it scan the whole table — about 90 s per page regardless of how few rows match — so keep "max" small when filtering. Cached for hours. An unknown column fails with a usage error whose hint lists every valid column name. A resource with no datastore loaded (some very large files) fails with not_found and points to the file URL from mef_datos_dataset. Zero rows with filters is a valid empty result.`,
+Behaviour: offset pagination, page_size up to 10000 rows per request, paged automatically with "all" up to "max". Latency is set by MEF's server: an unfiltered page takes 2–20 s, but any "filter" or "q" makes it scan the whole table — 1.5–2 minutes per page regardless of how few rows match (measured 2026-12-25) — so keep "max" small when filtering. Cached for hours. meta.total_registros is MEF's count of matching rows across all pages. An unknown column fails with a usage error whose hint lists every valid column name (one extra unfiltered request); a resource_id that does not exist fails with not_found. A resource with no datastore loaded (some very large files) fails with not_found and points to the file URL from mef_datos_dataset. Zero rows with filters is a valid empty result.`,
 		Params: append([]core.Param{
 			{Name: "resource_id", Type: core.TypeString, Positional: true, Required: true, Help: `Resource UUID from mef_datos_dataset, e.g. "5f3b3cbe-3955-41cc-8662-1757ebb5cf53".`},
 			{Name: "filter", Type: core.TypeStringList, Short: "F", Help: `Exact-match filters COLUMN=VALUE, e.g. ["SECTOR=13"]. Column names are case-sensitive.`},
@@ -203,7 +203,7 @@ func (m *Module) runConsultar(ctx context.Context, env *core.Env, in core.Input,
 	}
 	offset, size, all := in.Int("offset"), in.Int("page_size"), in.Bool("all")
 	var cols []string
-	cached, fetched, pages := true, 0, 0
+	cached, fetched, pages, total := true, 0, 0, -1
 	hasMore := false
 	for {
 		want := sink.Wanted()
@@ -221,6 +221,9 @@ func (m *Module) runConsultar(ctx context.Context, env *core.Env, in core.Input,
 		}
 		pages++
 		cached = cached && pg.Cached
+		if pg.Total >= 0 {
+			total = pg.Total
+		}
 		if pg.Null {
 			if fetched == 0 && offset == 0 && len(filters) == 0 && in.Str("q") == "" {
 				return nil, core.NotFoundf(
@@ -249,9 +252,14 @@ func (m *Module) runConsultar(ctx context.Context, env *core.Env, in core.Input,
 			env.Progress("fetched %d rows…", fetched)
 		}
 	}
-	return &core.Result{Columns: cols, Meta: map[string]any{
+	meta := map[string]any{
 		"resource_id": rid, "pages": pages, "next_offset": offset, "has_more": hasMore, "upstream_cached": cached,
-	}}, nil
+	}
+	if total >= 0 {
+		// result.include_total: rows matching the filters across all pages.
+		meta["total_registros"] = total
+	}
+	return &core.Result{Columns: cols, Meta: meta}, nil
 }
 
 func (m *Module) descargar() *core.Command {
