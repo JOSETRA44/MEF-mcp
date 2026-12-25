@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -139,8 +140,12 @@ type DatastorePage struct {
 	Rows    []core.Row
 	Columns []string
 	Null    bool // upstream said records:null
-	Cached  bool
-	URL     string
+	// Total is result.include_total: the rows matching the filters across
+	// every page (7810490 unfiltered for comparativo_gastos_2012_2016,
+	// 1836786 with NIVEL_GOBIERNO=R), or -1 when absent.
+	Total  int
+	Cached bool
+	URL    string
 }
 
 var reSelectCols = regexp.MustCompile(`SELECT\s+(.*?)\s+FROM`)
@@ -166,6 +171,43 @@ func (m *Module) Datastore(ctx context.Context, env *core.Env, rid string, filte
 	if err != nil {
 		return nil, err
 	}
+	page, err := m.decodeResponse(resp, rid)
+	if errors.Is(err, errInvalidRequest) {
+		return nil, m.explainInvalid(ctx, env, rid, len(filters) > 0 || q != "")
+	}
+	return page, err
+}
+
+// errInvalidRequest is the wrapper's catch-all since late 2026: HTTP 400,
+// {"oCod":"400","oDes":"Recurso o filtros invalidos"} for an unknown column
+// and for a resource that does not exist alike (verified 2026-12-25; it used
+// to answer 409/42703 with the column list).
+var errInvalidRequest = errors.New("datastore: invalid resource or filters")
+
+// explainInvalid tells the two causes apart with one unfiltered row: if the
+// resource answers, the filters were wrong and its columns are the hint;
+// otherwise the resource does not exist.
+func (m *Module) explainInvalid(ctx context.Context, env *core.Env, rid string, filtered bool) error {
+	if filtered {
+		qs := url.Values{"resource_id": {rid}, "limit": {"1"}, "offset": {"0"}}
+		resp, err := env.HTTP.Do(ctx, core.Request{Method: "GET", URL: m.EP.Datastore, Query: qs, TTLKey: "datosabiertos/datastore", Timeout: 180})
+		if err != nil {
+			return err
+		}
+		page, err := m.decodeResponse(resp, rid)
+		if err == nil && len(page.Columns) > 0 {
+			return core.Usagef("Valid columns: "+strings.Join(page.Columns, ", ")+" (case-sensitive).",
+				"unknown column in filters for resource %s", rid)
+		}
+		if err != nil && !errors.Is(err, errInvalidRequest) {
+			return err
+		}
+	}
+	return core.NotFoundf("List resources and their resource_id with `mef datos dataset <slug>`.",
+		"resource %s does not exist in the datastore", rid)
+}
+
+func (m *Module) decodeResponse(resp *core.Response, rid string) (*DatastorePage, error) {
 	if resp.Status != 200 {
 		// The Perl wrapper explains failures in the body of a 4xx/5xx (e.g.
 		// 409 carrying SQL error 42703 and the valid column list), so the
@@ -217,6 +259,9 @@ func decodeDatastore(body []byte, rid string, cached bool, src string) (*Datasto
 		}
 		var msg string
 		_ = json.Unmarshal(pe.Des, &msg)
+		if code == "400" && strings.Contains(strings.ToLower(msg), "invalid") {
+			return nil, errInvalidRequest
+		}
 		if msg == "" && len(details) > 0 {
 			msg = "SQL error " + details[0].Err
 		}
@@ -224,11 +269,17 @@ func decodeDatastore(body []byte, rid string, cached bool, src string) (*Datasto
 	}
 	var env struct {
 		Records json.RawMessage `json:"records"`
+		Result  struct {
+			Total string `json:"include_total"`
+		} `json:"result"`
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
 		return nil, core.Wrap(core.CodeAPI, err, "", "datastore returned unexpected JSON")
 	}
-	page := &DatastorePage{Cached: cached, URL: src}
+	page := &DatastorePage{Cached: cached, URL: src, Total: -1}
+	if n, err := strconv.Atoi(env.Result.Total); err == nil {
+		page.Total = n
+	}
 	if len(env.Records) == 0 || string(env.Records) == "null" {
 		page.Null = true
 		return page, nil

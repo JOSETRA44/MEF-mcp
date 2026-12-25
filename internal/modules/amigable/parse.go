@@ -1,6 +1,7 @@
 package amigable
 
 import (
+	"encoding/json"
 	"html"
 	"math"
 	"regexp"
@@ -26,11 +27,38 @@ type Line struct {
 	NoBudget bool `json:"-"`
 }
 
+// Avance is devengado ÷ PIM as published, or nil when there is no PIM to
+// divide by: time dimensions carry no budget, and some dimensions (tipo de
+// recurso, mancomunidad pliegos) report PIM 0 next to real devengado. A 0 %
+// there would read as "executed nothing", which the source does not say.
+func (l Line) Avance() any {
+	if l.NoBudget || l.PIM == 0 {
+		return nil
+	}
+	return l.AvancePct
+}
+
+// MarshalJSON renders avance_pct through Avance so a missing ratio is null.
+func (l Line) MarshalJSON() ([]byte, error) {
+	type plain Line
+	return json.Marshal(struct {
+		plain
+		AvancePct any `json:"avance_pct"`
+	}{plain(l), l.Avance()})
+}
+
 // Page is a parsed navigator response.
 type Page struct {
 	Lines       []Line
 	Dimension   string // the grid's column header, e.g. "Sector"
 	LastUpdated string // ISO date of "Última actualización", when present
+	// Year is the fiscal year the page actually serves (its inline script
+	// sets ano = "2026"), or 0 when absent. The navigator silently answers a
+	// year it does not list (1998, next January's 2027) with the current one.
+	Year int
+	// AppError is the navigator's own error text, e.g. "col8 is neither a
+	// DataColumn nor a DataRelation for table ." for years before 2012.
+	AppError string
 }
 
 var (
@@ -42,7 +70,11 @@ var (
 	reHeader  = regexp.MustCompile(`(?s)id="ctl00_CPH1_Mt0_td1"[^>]*>(.*?)</td>`)
 	reTags    = regexp.MustCompile(`(?s)<[^>]+>`)
 	reUpdated = regexp.MustCompile(`(?i)id="ctl00_CPH1_LblLastUpdate"[^>]*>\s*(\d{1,2})\s+de\s+([a-zá-ú]+)\s+(?:de|del)\s+(\d{4})`)
-	reAppErr  = regexp.MustCompile(`(?i)(Server Error in|Runtime Error|Error de servidor)`)
+	reAppErr  = regexp.MustCompile(`(?i)(Server Error in|Runtime Error|Error de servidor|Ha surgido un error)`)
+	// The friendly error page reads "Ha surgido un error al realizar la
+	// operación > <exception text> . Url: …".
+	reAppMsg = regexp.MustCompile(`(?is)Ha surgido un error al realizar la operaci\S*\s*(?:&gt;|>)?\s*(.*?)\s*(?:Url:|</)`)
+	reYear   = regexp.MustCompile(`\bano\s*=\s*"(\d{4})"`)
 )
 
 var months = map[string]time.Month{
@@ -69,6 +101,12 @@ func ParsePage(body string) (Page, bool) {
 		if mon, ok := months[strings.ToLower(m[2])]; ok {
 			p.LastUpdated = time.Date(year, mon, day, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
 		}
+	}
+	if m := reYear.FindStringSubmatch(body); m != nil {
+		p.Year, _ = strconv.Atoi(m[1])
+	}
+	if m := reAppMsg.FindStringSubmatch(body); m != nil {
+		p.AppError = text(m[1])
 	}
 	for _, m := range reRow.FindAllStringSubmatch(body, -1) {
 		parts := strings.Split(m[1], "/")

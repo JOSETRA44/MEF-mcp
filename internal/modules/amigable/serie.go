@@ -24,7 +24,7 @@ func (m *Module) serie() *core.Command {
 
 Use it for any question about evolution, history or comparison over time ("¿cómo ha evolucionado la inversión de Cusco desde 2019?", "compara 2024 y 2025"). It replaces calling mef_gasto once per year: the years are fetched concurrently and the arithmetic (variación, totales por año) is already done, so the figures you report are not hand-added.
 
-Parameters mirror mef_gasto: "by" is the dimension to group (sector, pliego, departamento-meta…), "where" the ordered drill-down filters, "type" todo/actividad/proyecto. "from" and "to" are fiscal years (1999–current, at most 20 years).
+Parameters mirror mef_gasto: "by" is the dimension to group (sector, pliego, departamento-meta…), "where" the ordered drill-down filters, "type" todo/actividad/proyecto. "from" and "to" are fiscal years (2012–current, at most 20 years).
 
 Behaviour: one upstream request per year (1–2 s each, concurrent, cached on disk); a grouping with more than 1000 rows per year is truncated and meta.truncated says so — narrow it with "where". The current year is partial by definition: meta.last_updated carries MEF's cut-off date. Rows come sorted by group and year, so a table reads as a series.`,
 		Params: []core.Param{
@@ -67,13 +67,13 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 		to = current
 	}
 	if from == 0 {
-		from = max(1999, to-4)
+		from = max(MinYear, to-4)
 	}
 	if from > to {
 		from, to = to, from
 	}
-	if from < 1999 || to > current {
-		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers 1999–%d.", current), "year range %d–%d is out of range", from, to)
+	if from < MinYear || to > current {
+		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers %d–%d here; 1999–2011 are only on MEF's website, in an older navigator mef does not read.", MinYear, current), "year range %d–%d is out of range", from, to)
 	}
 	if to-from+1 > maxSpan {
 		return nil, core.Usagef(fmt.Sprintf("Ask for at most %d years at a time.", maxSpan), "range of %d years is too wide", to-from+1)
@@ -139,6 +139,33 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 		}
 	}
 
+	// A code that repeats inside any year (pliego without sector, provincia
+	// without departamento) is not a key: those groups are told apart by
+	// name too, so two entities never share one series.
+	repeated := map[string]bool{}
+	total := 0
+	for _, r := range results {
+		seen := map[string]bool{}
+		for _, l := range r.lines {
+			if seen[l.Code] {
+				repeated[l.Code] = true
+			}
+			seen[l.Code] = true
+		}
+		total += len(r.lines)
+	}
+	if total == 0 && len(base.Filters) > 0 {
+		if err := m.checkExists(ctx, env, base); err != nil {
+			return nil, err
+		}
+	}
+	keyOf := func(l Line) string {
+		if repeated[l.Code] {
+			return l.Code + "\x00" + l.Name
+		}
+		return l.Code
+	}
+
 	type cell struct {
 		line Line
 		year int
@@ -154,18 +181,27 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 	for _, r := range results {
 		truncated = truncated || r.trunc
 		var pim, dev float64
+		budgetless := false
 		for _, l := range r.lines {
-			if _, seen := byCode[l.Code]; !seen {
-				order = append(order, l.Code)
-				names[l.Code] = l.Name
+			budgetless = budgetless || l.NoBudget
+			k := keyOf(l)
+			if _, seen := byCode[k]; !seen {
+				order = append(order, k)
+				names[k] = l.Name
 			}
-			byCode[l.Code] = append(byCode[l.Code], cell{line: l, year: r.year})
+			byCode[k] = append(byCode[k], cell{line: l, year: r.year})
 			pim += l.PIM
 			dev += l.Devengado
 		}
-		perYear = append(perYear, map[string]any{
-			"anio": r.year, "pim": pim, "devengado": dev, "avance_pct": analysis.Pct(dev, pim), "filas": len(r.lines),
-		})
+		pim, dev = cents(pim), cents(dev)
+		year := map[string]any{"anio": r.year, "pim": pim, "devengado": dev, "avance_pct": analysis.Pct(dev, pim), "filas": len(r.lines)}
+		if budgetless || pim == 0 {
+			year["avance_pct"] = nil
+		}
+		if budgetless {
+			year["pim"] = nil
+		}
+		perYear = append(perYear, year)
 		trendLabels = append(trendLabels, strconv.Itoa(r.year))
 		trendTotals = append(trendTotals, dev)
 	}
@@ -191,10 +227,10 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 			}
 			row := core.Row{
 				"anio": c.year, "codigo": c.line.Code, "nombre": c.line.Name,
-				"pim": c.line.PIM, "devengado": c.line.Devengado, "avance_pct": c.line.AvancePct,
+				"pim": c.line.PIM, "devengado": c.line.Devengado, "avance_pct": c.line.Avance(),
 			}
 			if c.line.NoBudget {
-				row["pim"], row["avance_pct"] = nil, nil
+				row["pim"] = nil
 			}
 			if havePrev && prev != 0 {
 				row["variacion_pct"] = analysis.Pct(c.line.Devengado-prev, prev)
@@ -227,6 +263,15 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 	}
 	if truncated {
 		res.Notes = append(res.Notes, "series truncated: narrow it with --where or raise --max")
+	}
+	if len(repeated) > 0 {
+		rep := make([]string, 0, len(repeated))
+		for c := range repeated {
+			rep = append(rep, c)
+		}
+		sort.Strings(rep)
+		res.Notes = append(res.Notes, repeatedNote(base.GroupBy, rep))
+		res.Meta["codigos_repetidos"] = rep
 	}
 	if to == current {
 		res.Notes = append(res.Notes, fmt.Sprintf("%d is still in progress: its execution is partial as of %s", current, lastUpdated))

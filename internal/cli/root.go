@@ -60,7 +60,7 @@ func (a *App) Root() *cobra.Command {
 		Short: "Datos del Ministerio de Economía y Finanzas del Perú, para personas y agentes",
 		Long: `mef consulta en vivo las fuentes públicas del MEF (Perú):
 
-  amigable   Consulta Amigable: ejecución diaria del gasto público (1999–hoy)
+  amigable   Consulta Amigable: ejecución diaria del gasto público (2012–hoy)
   datos      Datos Abiertos: catálogo, recursos y descargas
   invierte   Invierte.pe / SSI: fichas de inversión por CUI
   sync/sql   Base SQLite local para análisis con SQL

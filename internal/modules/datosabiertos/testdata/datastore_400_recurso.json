@@ -1,0 +1,10 @@
+{
+   "iObj" : "resource_id=00000000-0000-4000-8000-000000000000&limit=1",
+   "oCod" : "400",
+   "srcIP" : "REDACTED",
+   "iPet" : "/DatosAbiertos/v1/datastore_search",
+   "iURI" : "/DatosAbiertos/v1/datastore_search",
+   "pPM" : "../WebService/DatosAbiertos/v1/datastore_search.pm",
+   "oDes" : "Recurso o filtros invalidos",
+   "oObj" : "false"
+}

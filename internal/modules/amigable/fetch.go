@@ -2,6 +2,7 @@ package amigable
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 
 	"github.com/JOSETRA44/mef-mcp/internal/core"
@@ -9,7 +10,7 @@ import (
 )
 
 // timeoutFor gives the slow dimensions room: grouping by meta or finalidad
-// without filters takes MEF 15–30 s, sometimes more.
+// without filters takes MEF 10–45 s, sometimes more.
 func timeoutFor(q Query) int {
 	if q.GroupBy.Slow {
 		return 150
@@ -35,9 +36,17 @@ func (m *Module) fetchPage(ctx context.Context, env *core.Env, q Query) (Page, b
 	}
 	pg, appErr := ParsePage(string(resp.Body))
 	if appErr && len(pg.Lines) == 0 {
+		msg := "Consulta Amigable returned an error page"
+		if pg.AppError != "" {
+			msg += ": " + pg.AppError
+		}
 		return Page{}, resp.Cached, core.NewError(core.CodeAPI,
-			"The navigator raised a server error for this combination; try fewer filters.",
-			"Consulta Amigable returned an error page")
+			"The navigator raised a server error for this combination; try fewer filters.", "%s", msg)
+	}
+	if pg.Year != 0 && pg.Year != q.Year {
+		return Page{}, resp.Cached, core.NewError(core.CodeAPI,
+			fmt.Sprintf("MEF does not publish %d in Consulta Amigable yet; ask for %d or earlier.", q.Year, pg.Year),
+			"Consulta Amigable served year %d instead of the requested %d", pg.Year, q.Year)
 	}
 	return pg, resp.Cached, nil
 }

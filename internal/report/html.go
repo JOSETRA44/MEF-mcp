@@ -97,14 +97,14 @@ func writeHTML(path string, d *Doc) error {
 		for _, row := range d.Rows {
 			sb.WriteString("<tr>")
 			for _, c := range d.Columns {
-				sb.WriteString(cellHTML(row[c]))
+				sb.WriteString(cellHTML(c, row[c]))
 			}
 			sb.WriteString("</tr>\n")
 		}
 		if d.Totals != nil {
 			sb.WriteString(`<tr class="total">`)
 			for _, c := range d.Columns {
-				sb.WriteString(cellHTML(d.Totals[c]))
+				sb.WriteString(cellHTML(c, d.Totals[c]))
 			}
 			sb.WriteString("</tr>\n")
 		}
@@ -138,10 +138,10 @@ func writeHTML(path string, d *Doc) error {
 	return os.WriteFile(path, []byte(sb.String()), 0o644)
 }
 
-func cellHTML(v any) string {
+func cellHTML(col string, v any) string {
 	if _, ok := analysis.Num(v); ok {
 		if _, isStr := v.(string); !isStr {
-			return `<td class="num">` + html.EscapeString(render.Cell(v, true)) + `</td>`
+			return `<td class="num">` + html.EscapeString(render.Display(col, v)) + `</td>`
 		}
 	}
 	return "<td>" + html.EscapeString(render.Cell(v, false)) + "</td>"

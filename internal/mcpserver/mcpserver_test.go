@@ -15,6 +15,7 @@ import (
 	"github.com/JOSETRA44/mef-mcp/internal/mcpserver"
 	"github.com/JOSETRA44/mef-mcp/internal/modules"
 	"github.com/JOSETRA44/mef-mcp/internal/testutil"
+	"github.com/JOSETRA44/mef-mcp/internal/version"
 )
 
 // connect runs the real server against a real client over in-memory pipes:
@@ -67,6 +68,16 @@ func hasMarker(description string, markers []string) bool {
 		}
 	}
 	return false
+}
+
+// The handshake must announce the package version (server.json, npm), not
+// the SDK's and not a Go pseudo-version.
+func TestServerInfoAnnouncesPackageVersion(t *testing.T) {
+	cs := connect(t, &testutil.Fake{})
+	info := cs.InitializeResult().ServerInfo
+	if info.Name != "mef-mcp" || info.Version != version.Version {
+		t.Fatalf("serverInfo = %+v, want mef-mcp %s", info, version.Version)
+	}
 }
 
 func TestToolsListMatchesRegistry(t *testing.T) {

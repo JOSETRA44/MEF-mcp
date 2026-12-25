@@ -11,6 +11,7 @@ package amigable
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,22 @@ import (
 
 // BaseURL is the navigator endpoint.
 const BaseURL = "https://apps5.mineco.gob.pe/transparencia/Navegador/Navegar_7.aspx"
+
+// MinYear is the first fiscal year Navegar_7 answers. The navigator's year
+// list starts at 1999, but for 1999–2011 this page answers with its error page
+// ("col8 is neither a DataColumn nor a DataRelation", verified 2026-12-25):
+// those years live in an older navigator with fewer columns (no
+// certificación), which mef does not read.
+const MinYear = 2012
+
+// checkYear validates a fiscal year against what the navigator serves.
+func checkYear(year, current int) error {
+	if year < MinYear || year > current {
+		return core.Usagef(fmt.Sprintf("Consulta Amigable covers %d–%d here; 1999–2011 are only on MEF's website, in an older navigator mef does not read.", MinYear, current),
+			"year %d is out of range", year)
+	}
+	return nil
+}
 
 // PageSize is the largest page the navigator honours.
 const PageSize = 1000
@@ -93,7 +110,11 @@ func BuildQuery(year int, tipo, by string, where [][2]string, page, size int) (Q
 			return q, core.Usagef("", "dimension %q filtered twice", d.Alias)
 		}
 		used[d.Code] = true
-		q.Filters = append(q.Filters, Filter{Dim: d, Value: normalizeValue(d, kv[1])})
+		v := normalizeValue(d, kv[1])
+		if d.Code == 1 && !validNivel[v] {
+			return q, core.Usagef(`nivel is E (nacional), R (regional) or M (local); "nacional", "regional" and "local" also work.`, "unknown nivel %q", kv[1])
+		}
+		q.Filters = append(q.Filters, Filter{Dim: d, Value: v})
 	}
 	if used[g.Code] {
 		return q, core.Usagef("Group by a different dimension than the ones you filter on.", "cannot group by %q while also filtering on it", g.Alias)
@@ -129,7 +150,7 @@ func (m *Module) gasto() *core.Command {
 		{Name: "where", Type: core.TypeStringList, Short: "w",
 			Help: `Drill-down filters as DIMENSION=KEY, applied in order, e.g. ["nivel=E","sector=01"]. Keys are the "codigo" column of a previous grouping.`},
 		{Name: "year", Type: core.TypeInt, Default: 0, Short: "y", Min: core.IntPtr(0), Max: core.IntPtr(2100),
-			Help: "Fiscal year 1999–current, e.g. 2026. 0 or omitted = current year."},
+			Help: "Fiscal year 2012–current, e.g. 2026. 0 or omitted = current year."},
 		{Name: "type", Type: core.TypeString, Default: "todo", Enum: []string{"todo", "actividad", "proyecto"},
 			Help: `Spending type: "todo" (actividades y proyectos), "actividad" (gasto corriente/operativo) or "proyecto" (inversión).`},
 		{Name: "sort", Type: core.TypeString, Default: "", Enum: []string{"", "devengado", "pim", "pia", "certificacion", "compromiso_anual", "compromiso_mensual", "girado", "avance", "nombre", "codigo"},
@@ -145,13 +166,13 @@ func (m *Module) gasto() *core.Command {
 		Tool:    "mef_gasto",
 		Title:   "Ejecución del gasto público (Consulta Amigable)",
 		Summary: "Budget execution (PIA, PIM, certificado, compromiso, devengado, girado, avance %) grouped by any dimension",
-		Description: `Returns Peru's public spending execution from MEF's Consulta Amigable, updated daily, for fiscal years 1999 to today: PIA (initial budget), PIM (modified budget), certificación, compromiso anual/mensual, devengado (accrued — the standard "execution" figure), girado (paid) and avance_pct (devengado / PIM × 100), all in soles.
+		Description: `Returns Peru's public spending execution from MEF's Consulta Amigable, updated daily, for fiscal years 2012 to today: PIA (initial budget), PIM (modified budget), certificación, compromiso anual/mensual, devengado (accrued — the standard "execution" figure), girado (paid) and avance_pct (devengado / PIM × 100), all in soles.
 
-Use it for "how much has X spent", "which regions/sectors execute least", "execution by month", or any drill-down: group with "by" (e.g. sector, pliego, ejecutora, departamento-meta, funcion, generica, fuente, mes) and narrow with ordered "where" filters whose keys come from the "codigo" column of a previous call — e.g. first by=sector, then where=["sector=11"] by=pliego. Nivel accepts E/R/M or nacional/regional/local.
+Use it for "how much has X spent", "which regions/sectors execute least", "execution by month", or any drill-down: group with "by" (e.g. sector, pliego, ejecutora, departamento-meta, funcion, generica, fuente, mes) and narrow with ordered "where" filters whose keys come from the "codigo" column of a previous call — e.g. first by=sector, then where=["sector=11"] by=pliego, then where=["sector=11","pliego=011"]. Nivel accepts E/R/M or nacional/regional/local.
 
 With "sort" the ranking is computed here — "sort=devengado" for the biggest spenders, "sort=avance" with "desc=false" for the laggards — so a top-10 needs no arithmetic on your side; combine it with "max". For several years at once use mef_serie, for conclusions mef_analizar, for a file mef_reporte, and to turn an institution's name into a filter mef_entidades.
 
-Behaviour: one upstream request per page (up to 1000 rows), about 1–2 s; grouping by meta, finalidad or actividad without filters takes 15–30 s upstream. Responses are cached on disk for hours (meta.last_updated shows MEF's own refresh date). An empty result means no spending matches, not an error. Invalid dimensions or a dimension both filtered and grouped fail with a usage error listing valid names.
+Behaviour: one upstream request per page (up to 1000 rows), about 1–2 s; grouping by grupo, actividad, finalidad or meta without filters takes 10–45 s upstream (measured 2026-12-25). Responses are cached on disk for hours (meta.last_updated shows MEF's own refresh date). An empty result means no spending matches, not an error; a filter key that does not exist fails with not_found. Invalid dimensions or a dimension both filtered and grouped fail with a usage error listing valid names. Pliego codes repeat across sectors (011 is both M. DE SALUD and DESPACHO PRESIDENCIAL), provincia codes across departamentos and tipo-recurso codes across rubros: filter them after their parent (["sector=11","pliego=011"]); an ambiguous filter fails with a usage error listing the options, and a grouping with repeated codes says so in a note and in meta.codigos_repetidos.
 
 Not for: investment project sheets by CUI (use mef_inversion_ficha) or open-data files (use mef_datos_buscar). Income/revenue (ingresos) is not covered by this tool.`,
 		Params:      append(params, core.PagingParams()...),
@@ -176,8 +197,8 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	if year == 0 {
 		year = current
 	}
-	if year < 1999 || year > current {
-		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers 1999–%d.", current), "year %d is out of range", year)
+	if err := checkYear(year, current); err != nil {
+		return nil, err
 	}
 	where, err := in.Pairs("where")
 	if err != nil {
@@ -190,8 +211,11 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		return nil, err
 	}
 
+	if err := m.checkAmbiguous(ctx, env, q); err != nil {
+		return nil, err
+	}
 	if q.GroupBy.Slow && env.Progress != nil {
-		env.Progress("grouping by %s is slow upstream (15–30 s)…", q.GroupBy.Alias)
+		env.Progress("grouping by %s is slow upstream (10–45 s)…", q.GroupBy.Alias)
 	}
 	// Sorting has to see every row before emitting any, so those requests
 	// buffer instead of streaming. sortCap keeps that bounded.
@@ -207,6 +231,7 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		cachedAll           = true
 		hasMore             bool
 		budgetless          bool
+		codes               = map[string]int{}
 	)
 	for {
 		if sortKey == "" {
@@ -232,6 +257,7 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		}
 		for _, l := range pg.Lines {
 			budgetless = budgetless || l.NoBudget
+			codes[l.Code]++
 			totals.PIA += l.PIA
 			totals.PIM += l.PIM
 			totals.Certificado += l.Certificado
@@ -263,6 +289,13 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 		}
 	}
 
+	if fetched == 0 && len(q.Filters) > 0 {
+		// An empty drill-down is either genuine (nothing spent there) or a
+		// key that does not exist; only the second is an error.
+		if err := m.checkExists(ctx, env, q); err != nil {
+			return nil, err
+		}
+	}
 	if sortKey != "" {
 		SortLines(buf, sortKey, in.Bool("desc"))
 		for _, l := range buf {
@@ -288,6 +321,12 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	}
 	data := map[string]any{}
 	if !hasMore && fetched > 0 && !budgetless {
+		// Amounts are published in cents; adding thousands of float64 rows
+		// leaves binary residue (270167218058.84003 against the navigator's
+		// own TOTAL row, 270167218058.84), so the sums are rounded back.
+		for _, p := range []*float64{&totals.PIA, &totals.PIM, &totals.Certificado, &totals.CompAnual, &totals.CompMensual, &totals.Devengado, &totals.Girado} {
+			*p = cents(*p)
+		}
 		if totals.PIM != 0 {
 			totals.AvancePct = float64(int(totals.Devengado/totals.PIM*1000+0.5)) / 10
 		}
@@ -298,8 +337,15 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	if hasMore && !all {
 		res.Notes = append(res.Notes, "more rows available: add --all (or raise --page)")
 	}
+	if rep := repeatedCodes(codes); len(rep) > 0 {
+		res.Notes = append(res.Notes, repeatedNote(q.GroupBy, rep))
+		meta["codigos_repetidos"] = rep
+	}
 	return res, nil
 }
+
+// cents rounds a sum of published amounts back to centavos.
+func cents(v float64) float64 { return math.Round(v*100) / 100 }
 
 // SortLines orders rows by one of mef_gasto's columns. Names use Spanish
 // collation loosely (accent-folded) so "Ñ" lands where a reader expects.
@@ -326,6 +372,16 @@ func SortLines(lines []Line, key string, desc bool) {
 		return 0
 	}
 	less := func(i, j int) bool { return value(lines[i]) < value(lines[j]) }
+	if key == "avance" || key == "avance_pct" {
+		// Rows with no PIM have no avance: they are neither leaders nor
+		// laggards, so they go last in either direction.
+		sort.SliceStable(lines, func(i, j int) bool { return lines[i].Avance() != nil && lines[j].Avance() == nil })
+		n := 0
+		for n < len(lines) && lines[n].Avance() != nil {
+			n++
+		}
+		lines = lines[:n]
+	}
 	switch key {
 	case "nombre":
 		less = func(i, j int) bool { return normalize(lines[i].Name) < normalize(lines[j].Name) }
@@ -343,13 +399,13 @@ func lineRow(l Line) core.Row {
 	r := core.Row{
 		"codigo": l.Code, "nombre": l.Name, "pia": l.PIA, "pim": l.PIM, "certificacion": l.Certificado,
 		"compromiso_anual": l.CompAnual, "compromiso_mensual": l.CompMensual,
-		"devengado": l.Devengado, "girado": l.Girado, "avance_pct": l.AvancePct,
+		"devengado": l.Devengado, "girado": l.Girado, "avance_pct": l.Avance(),
 	}
 	if l.ShownCode != "" {
 		r["codigo_mostrado"] = l.ShownCode
 	}
 	if l.NoBudget {
-		r["pia"], r["pim"], r["avance_pct"] = nil, nil, nil
+		r["pia"], r["pim"] = nil, nil
 	}
 	return r
 }

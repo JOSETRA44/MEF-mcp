@@ -28,13 +28,15 @@ Datos oficiales y en vivo del MEF. No necesita credenciales. Hay dos formas de a
 
 ## Cómo navegar `mef_gasto` (drill-down)
 
-1. **Si la pregunta nombra una entidad, empieza por `mef_entidades`**: devuelve el código y el campo `filtro` listo para pegar en `where`. No adivines códigos ni bajes a ciegas. Ojo: el MEF abrevia sin criterio —escribe `M. DE SALUD` junto a `MINISTERIO DE TRANSPORTES Y COMUNICACIONES`—, así que si una búsqueda no encuentra nada, usa menos palabras (`salud`) o cambia de `kind` (`pliego`, `ejecutora`, `municipalidad`).
+1. **Si la pregunta nombra una entidad, empieza por `mef_entidades`**: devuelve el código y el campo `filtro` listo para pegar en `where` (para un pliego trae su sector delante: `sector=11,pliego=011`). No adivines códigos ni bajes a ciegas. Ojo: el MEF abrevia sin criterio —escribe `M. DE SALUD` junto a `MINISTERIO DE TRANSPORTES Y COMUNICACIONES`—, así que si una búsqueda no encuentra nada, usa menos palabras (`salud`) o cambia de `kind` (`pliego`, `ejecutora`, `municipalidad`).
 2. Si no, empieza agrupando alto: `by=nivel` (E nacional, R regional, M local) o `by=sector`.
 3. Toma el `codigo` de la fila que interesa y fíjalo en `where`: `where=["nivel=E"]`, `by=sector`. Luego `where=["nivel=E","sector=11"]`, `by=pliego`, y así sucesivamente.
-3. **Regiones:** `by=departamento-meta` indica dónde se ejecuta el gasto. `departamento` es dónde está la entidad.
-4. **Inversión vs gasto corriente:** `type=proyecto` o `type=actividad`.
-5. Agrupar por `mes` o `trimestre` da PIA y PIM **nulos**, porque el presupuesto es anual. Para esas dimensiones usa `devengado`.
-6. `meta`, `finalidad` y `actividad` sin filtros tardan 15–30 s: filtra primero.
+4. **Un código de pliego solo es único dentro de su sector** (`011` es M. DE SALUD y también DESPACHO PRESIDENCIAL): fija siempre el sector antes del pliego. Lo mismo con provincia (dentro de departamento) y tipo de recurso (dentro de rubro). Si no lo haces, la tool responde un error de uso con las opciones; si un agrupamiento trae códigos repetidos, lo avisa en `meta.codigos_repetidos`.
+5. **Regiones:** `by=departamento-meta` indica dónde se ejecuta el gasto. `departamento` es dónde está la entidad.
+6. **Inversión vs gasto corriente:** `type=proyecto` o `type=actividad`.
+7. Agrupar por `mes` o `trimestre` da PIA, PIM y avance **nulos**, porque el presupuesto es anual. Para esas dimensiones usa `devengado`.
+8. `grupo`, `actividad`, `finalidad` y `meta` sin filtros tardan 10–45 s: filtra primero.
+9. Los años van de **2012 al actual**. Para 1999–2011 la tool da un error de uso: dile al usuario que esos años solo están en la web del MEF.
 
 ## No calcules a mano, ni maquetes a mano
 
@@ -45,12 +47,13 @@ Datos oficiales y en vivo del MEF. No necesita credenciales. Hay dos formas de a
 
 ## Reglas para responder bien
 
-- El **avance** es devengado ÷ PIM, no ÷ PIA. Cita siempre la fecha de corte `meta.last_updated`.
+- El **avance** es devengado ÷ PIM, no ÷ PIA. Si viene `null` es que no hay PIM: no lo cuentes como 0 %. Cita siempre la fecha de corte `meta.last_updated`.
 - Los montos están en **soles**. Da cifras redondeadas (millones o miles de millones) además de las exactas cuando ayude.
-- Un resultado vacío no es un error: significa que no hay gasto que coincida.
+- Un resultado vacío no es un error: significa que no hay gasto que coincida. Un código que no existe sí da error `not_found`.
 - Si `meta.truncated` es true, no sumes a mano: pide los totales en `data.totales` (en `mef_gasto` sin truncar) o usa `mef_sync` + `mef_sql`.
-- Los filtros de `mef_datos_consultar` y `mef_sync` hacen que el MEF tarde ~90 s por página. Para análisis, sincroniza sin filtro y filtra en SQL.
-- Ante un error, lee `error.hint`: suele decir exactamente qué corregir (por ejemplo, la lista de columnas válidas).
+- Los filtros de `mef_datos_consultar` y `mef_sync` hacen que el MEF tarde ~2 min por página. Para análisis, sincroniza sin filtro y filtra en SQL.
+- Ante un error, lee `error.hint`: suele decir exactamente qué corregir (por ejemplo, la lista de columnas válidas o los sectores de un pliego ambiguo).
+- Si las tools `mef_inversion_*` fallan con error `network`, Invierte.pe puede estar caído o inaccesible desde la red: dilo así, sin inventar datos del proyecto.
 - Termina citando la fuente: "Fuente: MEF, Consulta Amigable" (o Datos Abiertos / Invierte.pe) con la fecha.
 
 Glosario completo en el resource `mef://guia`.

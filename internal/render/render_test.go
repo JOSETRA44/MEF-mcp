@@ -154,3 +154,20 @@ func TestCellFormatting(t *testing.T) {
 		}
 	}
 }
+
+// Years are labels: the serie table used to print "2,024".
+func TestTableDoesNotGroupYears(t *testing.T) {
+	var buf bytes.Buffer
+	w := NewWriter("table", &buf, -1)
+	w.Columns = []string{"anio", "pim"}
+	if err := w.Emit(core.Row{"anio": 2024, "pim": 1234567.0}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Finish(Envelope{OK: true}, &core.Result{Columns: w.Columns}); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "2024") || strings.Contains(out, "2,024") || !strings.Contains(out, "1,234,567") {
+		t.Fatalf("%s", out)
+	}
+}

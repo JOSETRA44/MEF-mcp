@@ -8,7 +8,7 @@
 
 **mef-mcp** consulta en vivo los datos públicos del **Ministerio de Economía y Finanzas del Perú (MEF)**:
 
-- **Ejecución del presupuesto público** de cada ministerio, gobierno regional y municipalidad: PIA, PIM, certificación, devengado y avance de ejecución, desde 1999 hasta hoy (fuente: Consulta Amigable, actualizada a diario).
+- **Ejecución del presupuesto público** de cada ministerio, gobierno regional y municipalidad: PIA, PIM, certificación, devengado y avance de ejecución, desde 2012 hasta hoy (fuente: Consulta Amigable, actualizada a diario; los años 1999–2011 solo están en la web del MEF, en otro navegador que esta herramienta no lee).
 - **Proyectos de inversión pública** de Invierte.pe: búsqueda por nombre o CUI, estado, costo, avance, contratos SEACE y obras.
 - **Datos Abiertos del MEF**: catálogo, consulta de recursos y carga a una base SQLite local para analizarlos con SQL.
 
@@ -22,7 +22,7 @@ Autor: **José Gabriel Huanaco Muñoz** ([@JOSETRA44](https://github.com/JOSETRA
 
 [![CI](https://github.com/JOSETRA44/MEF-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/JOSETRA44/MEF-mcp/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-0.2.0-informational.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.2.1-informational.svg)](CHANGELOG.md)
 [![Go](https://img.shields.io/badge/go-1.26-00ADD8.svg)](go.mod)
 
 Un solo binario de Go por programa, sin CGO ni runtime adicional, con 16 tools MCP que no solo consultan: buscan entidades por nombre, calculan los agregados y escriben el entregable en Excel, HTML o Markdown.
@@ -41,30 +41,32 @@ Un solo binario de Go por programa, sin CGO ni runtime adicional, con 16 tools M
 
 ## Flujo típico
 
-De un nombre a un entregable, en cuatro llamadas. Lo verificado el 2026-10-03 contra el servicio real:
+De un nombre a un entregable, en cuatro llamadas. Lo verificado el 2026-12-25 contra el servicio real (corte 2026-12-23):
 
 ```bash
 # 1. El nombre que usa una persona → el código que exige el MEF
 mef amigable entidades "ministerio de salud" --kind pliego
-#   pliego=011 | M. DE SALUD | devengado 8,024.7 MM
+#   pliego 011 | M. DE SALUD | filtro sector=11,pliego=011 | devengado 11,226,996,186.57 (94.7 %)
 #   (el MEF abrevia: escribe "M. DE SALUD", no "MINISTERIO DE SALUD")
 
 # 2. La tabla, ordenada por el servidor
-mef amigable gasto --where pliego=011 --by generica --sort devengado
+mef amigable gasto --where sector=11,pliego=011 --by generica --sort devengado
 
 # 3. Las conclusiones, ya calculadas
-mef analizar --where pliego=011 --by generica --top 5
+mef analizar --where sector=11,pliego=011 --by generica --top 5
 
 # 4. El archivo para enviar
-mef reporte --where pliego=011 --by generica --format xlsx --nombre minsa-generica
+mef reporte --where sector=11,pliego=011 --by generica --format xlsx --nombre minsa-generica
 #   → C:\...\mef-mcp\output\minsa-generica.xlsx (hojas: Resumen, Datos, Fuente)
 ```
 
 Las mismas cuatro tools existen como `mef_entidades`, `mef_gasto`, `mef_analizar` y `mef_reporte` por MCP.
 
+**Por qué el filtro lleva el sector:** el código de pliego solo es único dentro de su sector. En 2026, `011` es a la vez M. DE SALUD (sector 11) y DESPACHO PRESIDENCIAL (sector 01), y `010` es M. DE EDUCACION y la DIRECCION NACIONAL DE INTELIGENCIA. Un `--where pliego=011` a secas sumaría ambos, así que `mef` lo rechaza con un error que lista las opciones. Lo mismo pasa con provincia (dentro de departamento) y tipo de recurso (dentro de rubro).
+
 **Por qué el paso 3 y 4 importan:** sumar cientos de filas, calcular participaciones y maquetar un documento son justo las tareas en las que un modelo se equivoca. Aquí los números se calculan en el servidor, así que la narrativa y la tabla nunca se contradicen.
 
-Comprobación de exactitud: `mef amigable gasto --by nivel` dio PIM 287 487 003 991 soles y 62.2 % de avance con corte al 2026-09-09, idéntico a la fila TOTAL de la web del MEF. Las cifras cambian a diario; cada respuesta trae su fecha de corte en `meta.last_updated`.
+Comprobación de exactitud: el 2026-12-25 `mef amigable gasto --by nivel` dio PIA 257 561 619 143, PIM 305 591 512 374 y devengado 270 167 218 058.84 soles (88.4 % de avance, corte 2026-12-23), idénticos al céntimo a la fila TOTAL de la web del MEF. Las cifras cambian a diario; cada respuesta trae su fecha de corte en `meta.last_updated`.
 
 ## Instalación
 
@@ -76,23 +78,23 @@ Comprobación de exactitud: `mef amigable gasto --by nivel` dio PIM 287 487 003 
 git clone https://github.com/JOSETRA44/mef-mcp
 cd mef-mcp
 go install ./cmd/...        # deja mef y mef-mcp en $(go env GOPATH)/bin
-mef --version               # mef 0.2.0
+mef --version               # mef 0.2.1
 mef ayuda                   # el mapa completo del servidor
 ```
 
-Sin clonar el repositorio, `go install github.com/JOSETRA44/mef-mcp/cmd/...@latest` instala lo mismo desde el último commit de `main` (todavía no hay etiquetas de versión).
+Sin clonar el repositorio, `go install github.com/JOSETRA44/mef-mcp/cmd/...@latest` instala la última versión etiquetada (hoy `v0.2.1`).
 
 Si `mef` no se encuentra, agrega `$(go env GOPATH)/bin` al PATH. En Windows es `%USERPROFILE%\go\bin`. En macOS y Linux, `./scripts/install.sh` hace lo mismo que `go install ./cmd/...` y avisa si falta el PATH.
 
 ### Con npm (`npx`)
 
-La versión 0.2.0 está publicada en npm como [`mef-mcp`](https://www.npmjs.com/package/mef-mcp) y trae binarios precompilados para Windows, macOS y Linux (x64 y arm64). En Windows se registra como servidor con `npx -y mef-mcp`.
+La versión 0.2.0 es la que está publicada en npm (la 0.2.1 aún no) como [`mef-mcp`](https://www.npmjs.com/package/mef-mcp) y trae binarios precompilados para Windows, macOS y Linux (x64 y arm64). En Windows se registra como servidor con `npx -y mef-mcp`.
 
-> **Problema conocido en 0.2.0:** en macOS y Linux los binarios de ese paquete se publicaron sin permiso de ejecución, así que `npx mef-mcp` no llega a arrancar. Está corregido en este repositorio (el lanzador repara el permiso y el empaquetado ya no depende del sistema de quien publica) y se resolverá con la próxima versión en npm. Mientras tanto, en esos sistemas instala desde el código.
+> **Problema conocido en 0.2.0:** en macOS y Linux los binarios de ese paquete se publicaron sin permiso de ejecución, así que `npx mef-mcp` no llega a arrancar. Está corregido en este repositorio (el lanzador repara el permiso y el empaquetado ya no depende del sistema de quien publica) y se resolverá con la próxima versión en npm. Mientras tanto, en esos sistemas instala desde el código o con los binarios del release v0.2.1.
 
 ### Releases de GitHub
 
-Aún no hay releases publicados. Cuando existan, traerán binarios para Windows, macOS y Linux, y `./scripts/install.sh --release` (o `.\scripts\install.ps1 -FromRelease` en Windows) los instalará sin Go. El proceso está descrito en [docs/RELEASING.md](docs/RELEASING.md).
+El release [v0.2.1](https://github.com/JOSETRA44/MEF-mcp/releases/tag/v0.2.1) (2026-12-11) trae binarios para Windows, macOS y Linux (x64 y arm64) y `checksums.txt`. `./scripts/install.sh --release` (o `.\scripts\install.ps1 -FromRelease` en Windows) los instala sin Go; esos instaladores no se probaron en la auditoría del 2026-12-25. El proceso está descrito en [docs/RELEASING.md](docs/RELEASING.md).
 
 ### Claude Code
 
@@ -152,7 +154,7 @@ No hay credenciales: todas las fuentes son públicas.
 | Tool | Qué hace | Parámetros clave |
 |---|---|---|
 | `mef_ayuda` | Enruta una pregunta en español a las tools y argumentos exactos; sin pregunta, devuelve todas las recetas (offline) | `question` |
-| `mef_entidades` | Busca sector, pliego, ejecutora o municipalidad **por nombre** y devuelve el filtro listo (`pliego=011`) | `text`, `kind`, `where` |
+| `mef_entidades` | Busca sector, pliego, ejecutora o municipalidad **por nombre** y devuelve el filtro listo (`sector=11,pliego=011`) | `text`, `kind`, `where` |
 | `mef_gasto_dimensiones` | Las 29 dimensiones de `mef_gasto` con alias, códigos y cuáles son lentas (offline) | `question` |
 
 **Gasto público (Consulta Amigable, actualización diaria)**
@@ -181,9 +183,9 @@ No hay credenciales: todas las fuentes son públicas.
 
 | Tool | Qué hace | Parámetros clave |
 |---|---|---|
-| `mef_datos_buscar` | Busca en el catálogo (74 datasets, 6 categorías) | `text`, `category`, `resources` |
+| `mef_datos_buscar` | Busca en el catálogo (75 datasets y 6 categorías el 2026-12-25; `meta.total_datasets` trae la cifra del día) | `text`, `category`, `resources` |
 | `mef_datos_dataset` | Detalle de un dataset y sus recursos (`resource_id`, URLs CSV/ZIP) | `slug` |
-| `mef_datos_consultar` | Lee filas de un recurso con filtros exactos y búsqueda de texto | `resource_id`, `filter`, `q`, `max` |
+| `mef_datos_consultar` | Lee filas de un recurso con filtros exactos y búsqueda de texto; `meta.total_registros` da el total que cumple los filtros | `resource_id`, `filter`, `q`, `max` |
 | `mef_sync` | Carga un recurso a SQLite local, con procedencia y tipos seguros para códigos | `resource_id`, `table`, `filter`, `max_rows` |
 | `mef_sql` | SQL de solo lectura sobre lo sincronizado | `query`, `max` |
 | `mef_tablas` | Lista las tablas locales o perfila las columnas de una | `table` |
@@ -220,12 +222,12 @@ mef ayuda              # las recetas, en texto
   "ok": true,
   "command": "amigable gasto",
   "source": "mef",
-  "fetched_at": "2026-09-10T23:25:55Z",
+  "fetched_at": "2026-12-25T06:59:35Z",
   "cached": false,
   "count": 3,
-  "meta": {"module": "amigable", "last_updated": "2026-09-09", "has_more": false, "max": 1000},
-  "data": {"totales": {"pim": 287487003991, "devengado": 178916037899.54, "avance_pct": 62.2}},
-  "rows": [{"codigo": "E", "nombre": "GOBIERNO NACIONAL", "pim": 164156985205, "avance_pct": 66}]
+  "meta": {"module": "amigable", "last_updated": "2026-12-23", "has_more": false, "max": 1000},
+  "data": {"totales": {"pim": 305591512374, "devengado": 270167218058.84, "avance_pct": 88.4}},
+  "rows": [{"codigo": "E", "nombre": "GOBIERNO NACIONAL", "pim": 174755402508, "avance_pct": 91.6}]
 }
 ```
 
@@ -275,15 +277,21 @@ arsenal run inei ... -f csv   # une por departamento en tu herramienta de análi
 
 **`error: resource 510bae6d-… returned no records`.** Algunos recursos muy grandes (el comparativo de gasto 2022–2026, por ejemplo) no tienen datastore cargado en el MEF. Obtén la URL del archivo con `mef datos dataset comparacion-de-presupuesto-ejecucion-gasto` y descárgalo con `mef datos descargar <url>`.
 
-**`error: timed out after 2m30s waiting for apps5.mineco.gob.pe`.** Agrupar por `meta`, `finalidad` o `actividad` sin filtros tarda 15–30 s en el propio MEF, y a veces más. Filtra antes, por ejemplo con `--where pliego=011`. Revisa con `mef doctor` si la fuente está caída.
+**`error: pliego=011 is ambiguous in 2026`.** El código de pliego se repite entre sectores. El hint lista las opciones (`sector=01 (PRESIDENCIA CONSEJO MINISTROS); sector=11 (SALUD)`): pon el sector antes, `--where sector=11,pliego=011`, o usa el `filtro` de `mef amigable entidades`.
 
-**`mef datos consultar … --filter` o `mef sync … --filter` tarda más de un minuto.** No es un bug. Con filtros, el servidor del MEF recorre la tabla entera —unos 90 s por página— aunque coincidan pocas filas. Para análisis es más rápido sincronizar sin filtro y filtrar con `mef sql "… WHERE …"`.
+**`error: year 2011 is out of range`.** Consulta Amigable da aquí de 2012 al año en curso. Los años 1999–2011 existen en la web del MEF, pero en otro navegador con menos columnas que `mef` no lee.
+
+**`error: timed out after 2m30s waiting for apps5.mineco.gob.pe`.** Agrupar por `grupo`, `actividad`, `finalidad` o `meta` sin filtros tarda 10–45 s en el propio MEF (medido el 2026-12-25), y a veces más. Filtra antes, por ejemplo con `--where sector=11,pliego=011`. Revisa con `mef doctor` si la fuente está caída.
+
+**`mef doctor` marca `invierte` caído.** El 2026-12-25 `ofi5.mef.gob.pe` no respondió ni desde una red local ni desde GitHub Actions. Mientras siga así, las tools `mef_inversion_*` fallan con error `network`; el resto funciona. La columna `fix` de `mef doctor` dice qué hacer en cada caso.
+
+**`mef datos consultar … --filter` o `mef sync … --filter` tarda más de un minuto.** No es un bug. Con filtros, el servidor del MEF recorre la tabla entera —unos 2 minutos por página el 2026-12-25— aunque coincidan pocas filas. Para análisis es más rápido sincronizar sin filtro y filtrar con `mef sql "… WHERE …"`.
 
 **¿Dónde quedó el archivo de `mef reporte`?** En `$MEF_HOME/output`; la ruta exacta la imprime `mef cache path` y también `meta.directorio` de la respuesta. Cámbiala con `MEF_OUTPUT` o usa `--dest ruta/completa.xlsx` desde el CLI. Un archivo con el mismo nombre se reemplaza.
 
 **`error: no local database yet at …\mef.db`.** `mef sql` y `mef tablas` solo leen lo que cargaste antes con `mef sync <resource_id> --table <nombre>`.
 
-**Agrupo por `mes` y PIA y PIM vienen vacíos.** Es correcto: el presupuesto es anual, el MEF no lo reparte por mes. Para dimensiones de tiempo usa `devengado`.
+**Agrupo por `mes` y PIA y PIM vienen vacíos.** Es correcto: el presupuesto es anual, el MEF no lo reparte por mes. Para dimensiones de tiempo usa `devengado`. Por la misma razón `avance_pct` viene `null` en toda fila sin PIM (también en tipo de recurso, donde el MEF publica PIM 0): no es un 0 % de ejecución.
 
 **`mef: command not found` / `"mef" no se reconoce como comando`.** `$(go env GOPATH)/bin` no está en el PATH. Agrégalo y abre una terminal nueva.
 

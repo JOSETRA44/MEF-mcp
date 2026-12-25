@@ -29,6 +29,8 @@ Choose the tool by question:
 - A specific public investment project → mef_inversion_buscar (name → CUI), mef_inversion_ficha (sheet), mef_inversion_detalle (history, contracts, works).
 - Open-data files (debt, payroll AIRHSP, accounting, procurement, historical budget) → mef_datos_buscar → mef_datos_dataset → mef_datos_consultar, or mef_sync + mef_sql for analysis.
 
+Pliego codes are unique only within a sector: filter with the "filtro" mef_entidades returns (e.g. sector=11,pliego=011), never a bare pliego code.
+
 Every result is an envelope {ok, command, source, fetched_at, cached, count, meta, data, rows}. Amounts are soles (PEN). Glossary (PIA, PIM, devengado…) in mef://guia. Rows are capped at 200 by default; meta.truncated signals more — aggregate with mef_sql or raise max.`
 
 // Server wraps the SDK server with its dependencies.

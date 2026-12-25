@@ -20,11 +20,13 @@ func (m *Module) entidades() *core.Command {
 		Tool:    "mef_entidades",
 		Title:   "Buscar entidades y códigos por nombre",
 		Summary: "Find the code of a sector, pliego, unidad ejecutora or municipalidad by name, ready to use as a filter",
-		Description: `Searches the names Consulta Amigable uses and returns, for each match, its dimension, its code, its PIM and devengado for the year, and a ready-to-paste filter string such as "pliego=011".
+		Description: `Searches the names Consulta Amigable uses and returns, for each match, its dimension, its code, its PIM and devengado for the year, and a ready-to-paste filter string such as "sector=11,pliego=011".
 
 This is the tool that turns a name into a query. Reach for it first whenever a question names an institution rather than a code — "Ministerio de Salud", "Municipalidad de Arequipa", "Gobierno Regional de Puno", "UNMSM" — and then pass the "filtro" value straight into mef_gasto, mef_serie, mef_analizar or mef_reporte as "where". Without it an agent has to guess codes or drill down blindly.
 
 Matching is accent- and case-insensitive, every word must appear in any order, connectors (de, del, la…) are ignored, and MEF's abbreviations are handled — the navigator writes "M. DE SALUD" in the same list as "MINISTERIO DE TRANSPORTES Y COMUNICACIONES", so "ministerio de salud" finds both styles. A pure number is matched against codes too. "kind" picks where to look: auto searches sector, pliego, ejecutora and municipalidad; any single dimension alias (e.g. "departamento-meta", "funcion", "categoria") restricts it. "where" scopes the search, e.g. ["nivel=M"] for local governments only.
+
+Pliego, provincia and tipo-recurso codes repeat under different parents (pliego 011 is M. DE SALUD in sector 11 and DESPACHO PRESIDENCIAL in sector 01), so their filtro carries the parent first; that costs one extra cached request per such match.
 
 Behaviour: the dimension listings come from Consulta Amigable and are cached on disk, so the first auto search costs about 4–8 upstream requests (5–15 s) and later ones are instant. Rows are sorted by devengado, so the biggest match comes first. An empty result means no name contains those words — try fewer or use mef_gasto with by=<dimension> to list everything.`,
 		Params: []core.Param{
@@ -66,8 +68,8 @@ func (m *Module) runEntidades(ctx context.Context, env *core.Env, in core.Input,
 	if year == 0 {
 		year = current
 	}
-	if year < 1999 || year > current {
-		return nil, core.Usagef(fmt.Sprintf("Consulta Amigable covers 1999–%d.", current), "year %d is out of range", year)
+	if err := checkYear(year, current); err != nil {
+		return nil, err
 	}
 	where, err := in.Pairs("where")
 	if err != nil {
@@ -155,15 +157,20 @@ func (m *Module) runEntidades(ctx context.Context, env *core.Env, in core.Input,
 
 	sort.SliceStable(found, func(i, j int) bool { return found[i].line.Devengado > found[j].line.Devengado })
 	limit := in.Int("max")
+	if len(found) > limit {
+		found, truncated = found[:limit], true
+	}
+	scope, _ := BuildQuery(year, "todo", "nivel", where, 1, PageSize)
+	filtros, unresolved := m.qualify(ctx, env, year, scope.Filters, found)
 	for i, f := range found {
-		if i >= limit || sink.Wanted() == 0 {
+		if sink.Wanted() == 0 {
 			truncated = true
 			break
 		}
 		row := core.Row{
 			"dimension": f.dim.Alias, "codigo": f.line.Code, "nombre": f.line.Name,
-			"filtro": f.dim.Alias + "=" + f.line.Code,
-			"pim":    f.line.PIM, "devengado": f.line.Devengado, "avance_pct": f.line.AvancePct,
+			"filtro": filtros[i],
+			"pim":    f.line.PIM, "devengado": f.line.Devengado, "avance_pct": f.line.Avance(),
 		}
 		if err := sink.Emit(row); err != nil {
 			return nil, err
@@ -183,10 +190,67 @@ func (m *Module) runEntidades(ctx context.Context, env *core.Env, in core.Input,
 	case failed > 0:
 		res.Notes = append(res.Notes, fmt.Sprintf("%d of %d dimensions could not be searched (upstream error)", failed, len(dims)))
 	}
+	if unresolved > 0 {
+		res.Notes = append(res.Notes, fmt.Sprintf("%d filters could not be tied to one parent and are ambiguous; mef_gasto will list the options", unresolved))
+	}
 	if len(found) > 0 {
-		res.Data = map[string]any{"uso": fmt.Sprintf(`mef amigable gasto --where %s --by generica`, found[0].dim.Alias+"="+found[0].line.Code)}
+		res.Data = map[string]any{"uso": fmt.Sprintf(`mef amigable gasto --where %s --by generica`, filtros[0])}
 	}
 	return res, nil
+}
+
+// qualify builds each match's filter. A pliego, provincia or tipo de recurso
+// code is only unique under its parent (see parentOf), so those filters get
+// the parent prepended — "sector=11,pliego=011", never a bare "pliego=011"
+// that also sums DESPACHO PRESIDENCIAL. The parent is found by grouping it
+// under the code and keeping the row whose amounts are the match's own: one
+// cached request per such match. unresolved counts the matches left bare.
+func (m *Module) qualify(ctx context.Context, env *core.Env, year int, scope []Filter, found []match) ([]string, int) {
+	out := make([]string, len(found))
+	var (
+		wg         sync.WaitGroup
+		mu         sync.Mutex
+		unresolved int
+	)
+	sem := make(chan struct{}, 3)
+	for i, f := range found {
+		out[i] = f.dim.Alias + "=" + f.line.Code
+		pc, ok := parentOf[f.dim.Code]
+		if !ok || hasDim(scope, pc) {
+			continue
+		}
+		parent, _ := Lookup(fmt.Sprint(pc))
+		wg.Add(1)
+		go func(i int, f match) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			filters := append(append([]Filter(nil), scope...), Filter{Dim: f.dim, Value: f.line.Code})
+			lines, _, err := m.listing(ctx, env, year, filters, parent, 1)
+			var hit []Line
+			if err == nil {
+				for _, l := range lines {
+					if sameAmounts(l, f.line) {
+						hit = append(hit, l)
+					}
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(hit) == 1 {
+				out[i] = parent.Alias + "=" + hit[0].Code + "," + out[i]
+			} else if len(lines) != 1 {
+				unresolved++
+			}
+		}(i, f)
+	}
+	wg.Wait()
+	return out, unresolved
+}
+
+func sameAmounts(a, b Line) bool {
+	return a.PIA == b.PIA && a.PIM == b.PIM && a.Certificado == b.Certificado && a.CompAnual == b.CompAnual &&
+		a.CompMensual == b.CompMensual && a.Devengado == b.Devengado && a.Girado == b.Girado
 }
 
 func lastUpdated(s string) any {

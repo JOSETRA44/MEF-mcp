@@ -57,7 +57,7 @@ var playbooks = []playbook{
 			"pdf", "html", "entregable", "exporta", "exportar", "descargable", "compartir", "presentacion", "presentación"},
 		Steps: []step{
 			{"mef_entidades", `{"text":"ministerio de salud"}`, "Si la pregunta nombra una entidad, obtén primero su filtro."},
-			{"mef_reporte", `{"source":"gasto","by":"generica","where":["pliego=011"],"format":"xlsx","nombre":"ejecucion-minsa"}`, "Genera el archivo; devuelve la ruta absoluta para abrirlo."},
+			{"mef_reporte", `{"source":"gasto","by":"generica","where":["sector=11","pliego=011"],"format":"xlsx","nombre":"ejecucion-minsa"}`, "Genera el archivo; devuelve la ruta absoluta para abrirlo."},
 		},
 	},
 	{
