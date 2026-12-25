@@ -242,6 +242,20 @@ func Columns(preferred []string, rows []core.Row) []string {
 	return append(out, extra...)
 }
 
+// IsYear reports whether a column holds a calendar year, which is a label
+// ("2024"), not a quantity to group as "2,024".
+func IsYear(col string) bool {
+	switch col {
+	case "anio", "year", "año":
+		return true
+	}
+	return false
+}
+
+// Display formats a cell of column col for people: thousands separators,
+// except for years.
+func Display(col string, v any) string { return Cell(v, !IsYear(col)) }
+
 // Cell formats one value. human=true adds thousands separators for display.
 func Cell(v any, human bool) string {
 	switch t := v.(type) {
@@ -350,7 +364,7 @@ func Table(out io.Writer, cols []string, rows []core.Row, color bool) error {
 	for ri, r := range rows {
 		cells[ri] = make([]string, len(cols))
 		for ci, c := range cols {
-			s := clip(Cell(r[c], true))
+			s := clip(Display(c, r[c]))
 			cells[ri][ci] = s
 			if n := utf8.RuneCountInString(s); n > width[ci] {
 				width[ci] = n

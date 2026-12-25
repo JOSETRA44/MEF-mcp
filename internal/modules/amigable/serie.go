@@ -193,6 +193,7 @@ func (m *Module) runSerie(ctx context.Context, env *core.Env, in core.Input, sin
 			pim += l.PIM
 			dev += l.Devengado
 		}
+		pim, dev = cents(pim), cents(dev)
 		year := map[string]any{"anio": r.year, "pim": pim, "devengado": dev, "avance_pct": analysis.Pct(dev, pim), "filas": len(r.lines)}
 		if budgetless || pim == 0 {
 			year["avance_pct"] = nil

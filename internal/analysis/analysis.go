@@ -156,6 +156,8 @@ func Analyze(rows []core.Row, opts Options) *Result {
 		r.Summary = "Sin filas con montos para analizar."
 		return r
 	}
+	// Sums of cent amounts carry float residue; round back to cents.
+	r.Total, r.TotalBudget = math.Round(r.Total*100)/100, math.Round(r.TotalBudget*100)/100
 	r.AvancePct = Pct(r.Total, r.TotalBudget)
 	r.Mean = math.Round(r.Total/float64(len(entries))*100) / 100
 

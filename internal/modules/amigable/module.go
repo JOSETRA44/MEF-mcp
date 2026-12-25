@@ -11,6 +11,7 @@ package amigable
 import (
 	"context"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -320,6 +321,12 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	}
 	data := map[string]any{}
 	if !hasMore && fetched > 0 && !budgetless {
+		// Amounts are published in cents; adding thousands of float64 rows
+		// leaves binary residue (270167218058.84003 against the navigator's
+		// own TOTAL row, 270167218058.84), so the sums are rounded back.
+		for _, p := range []*float64{&totals.PIA, &totals.PIM, &totals.Certificado, &totals.CompAnual, &totals.CompMensual, &totals.Devengado, &totals.Girado} {
+			*p = cents(*p)
+		}
 		if totals.PIM != 0 {
 			totals.AvancePct = float64(int(totals.Devengado/totals.PIM*1000+0.5)) / 10
 		}
@@ -336,6 +343,9 @@ func (m *Module) runGasto(ctx context.Context, env *core.Env, in core.Input, sin
 	}
 	return res, nil
 }
+
+// cents rounds a sum of published amounts back to centavos.
+func cents(v float64) float64 { return math.Round(v*100) / 100 }
 
 // SortLines orders rows by one of mef_gasto's columns. Names use Spanish
 // collation loosely (accent-folded) so "Ñ" lands where a reader expects.
